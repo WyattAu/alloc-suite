@@ -1,0 +1,70 @@
+//! `#[global_allocator]` wrapper (feature `global`): `GlobalStAlloc`
+//! over `MmapBase`, const-initialized (no lazy init cost).
+//!
+//! **Contract: single-threaded programs only.** The `Sync` impl exists
+//! because `#[global_allocator]` structurally requires it; the safety
+//! argument rests on the single-thread discipline, not on locking.
+//! Multithreaded programs wait for alloc-mt (S2). This makes
+//! `GlobalStAlloc` correct today for: single-threaded services,
+//! deterministic replay, and correctness bring-up.
+
+use core::alloc::{GlobalAlloc, Layout};
+use core::cell::UnsafeCell;
+use core::ptr;
+
+use alloc_core::base::MmapBase;
+
+use crate::StAlloc;
+
+// the `global` feature opts the crate into std linking (GlobalAlloc is
+// core, but the ecosystem expectation for a global allocator binary is
+// std-linked)
+extern crate std;
+
+/// Process-global single-threaded allocator over `MmapBase`.
+pub struct GlobalStAlloc;
+
+/// Heap-by-design: the allocator lives for the process lifetime. The
+/// wrapper exists solely to carry the Sync contract.
+struct GlobalHeap(UnsafeCell<StAlloc<MmapBase>>);
+
+// SAFETY: all access goes through `.0.get()` under the single-threaded
+// contract documented on `GlobalStAlloc` — no concurrent access is
+// permitted by that contract, so no data race can occur while it holds.
+#[allow(unsafe_code)] // ADR-0011: the Sync impl IS the contract statement
+unsafe impl Sync for GlobalHeap {}
+
+static HEAP: GlobalHeap = GlobalHeap(UnsafeCell::new(StAlloc::new(MmapBase)));
+
+// SAFETY: all access goes through `HEAP.get()` under the single-threaded
+// contract documented on the type — no concurrent access is permitted by
+// that contract, so no data race can occur while it holds.
+#[allow(unsafe_code)] // ADR-0011: the Sync impl IS the contract statement
+unsafe impl Sync for GlobalStAlloc {}
+
+// SAFETY: delegation to StAlloc::alloc/dealloc; the GlobalAlloc contract
+// (matching layout, no double-free, single-threaded) is the caller's.
+#[allow(unsafe_code)] // the GlobalAlloc impl itself
+unsafe impl GlobalAlloc for GlobalStAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: single-threaded contract (type docs); heap is always
+        // initialized (const static).
+        unsafe {
+            let heap = &mut *HEAP.0.get();
+            match heap.alloc(layout) {
+                Ok(p) => p.as_ptr(),
+                Err(_) => ptr::null_mut(),
+            }
+        }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: single-threaded contract (type docs).
+        unsafe {
+            if let Some(p) = ptr::NonNull::new(ptr) {
+                let heap = &mut *HEAP.0.get();
+                heap.dealloc(p, layout);
+            }
+        }
+    }
+}

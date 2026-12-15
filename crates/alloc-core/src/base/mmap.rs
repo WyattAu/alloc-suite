@@ -7,6 +7,7 @@
 //! partial state.
 
 use core::num::NonZeroUsize;
+use core::ptr::NonNull;
 
 use super::{BaseAlloc, BaseError, Region};
 
@@ -79,16 +80,18 @@ impl MmapBase {
             return Err(BaseError::OutOfMemory);
         }
         // SAFETY: `rc` is a valid mapping of exactly `len.get()` bytes per
-        // mmap(2) on success; converting the pointer to its address keeps
-        // provenance documented and deref-free (Region is a handle).
-        let start = rc.addr();
-        // proven bound: kernel returned a live mapping of len bytes
-        Region::new(start, len).ok_or(BaseError::Overflow)
+        // mmap(2) on success; NonNull carries the mapping's provenance so
+        // every derived access is miri-valid (ADR-0007 discipline).
+        match NonNull::new(rc.cast::<u8>()) {
+            Some(nn) => Region::from_ptr(nn, len).ok_or(BaseError::Overflow),
+            None => Err(BaseError::OutOfMemory),
+        }
     }
 
     /// The audited release call. `head` may be 0 (no-op skipped).
+    /// `base_ptr` carries the mapping's provenance.
     #[allow(unsafe_code)] // ADR-0007 seam 2/2: munmap(2)
-    fn sys_trim(base: usize, len: usize) {
+    fn sys_trim(base_ptr: *mut u8, len: usize) {
         if len == 0 {
             return;
         }
@@ -96,8 +99,9 @@ impl MmapBase {
         // returned by sys_reserve (placement() computed the head/tail
         // within the reserved region), and base+len is page-aligned by
         // construction (PAGE-multiple over-reserve). munmap(2) permits
-        // any page-aligned sub-range of a mapping.
-        let rc = unsafe { libc::munmap(base as *mut core::ffi::c_void, len) };
+        // any page-aligned sub-range of a mapping; the pointer carries
+        // the mapping's own provenance via with_addr from the mmap ptr.
+        let rc = unsafe { libc::munmap(base_ptr.cast::<core::ffi::c_void>(), len) };
         debug_assert_eq!(rc, 0, "munmap of a mapped sub-range must succeed");
         let _ = rc; // release build: kernel errors here are contract bugs
     }
@@ -120,11 +124,12 @@ impl BaseAlloc for MmapBase {
         let Some((start, head, tail_start, tail_len)) =
             Self::placement(reserved.start(), over_page, bytes.get(), align)
         else {
-            Self::sys_trim(reserved.start(), over_page);
+            Self::sys_trim(reserved.base_ptr().as_ptr(), over_page);
             return Err(BaseError::Overflow);
         };
-        Self::sys_trim(reserved.start(), head);
-        Self::sys_trim(tail_start, tail_len);
+        let map_ptr = reserved.base_ptr().as_ptr();
+        Self::sys_trim(map_ptr, head);
+        Self::sys_trim(map_ptr.with_addr(tail_start), tail_len);
         // proven bound: start+bytes ≤ tail_start ≤ reserved.end()
         Region::new(start, bytes).ok_or(BaseError::Overflow)
     }
@@ -134,10 +139,11 @@ impl BaseAlloc for MmapBase {
         // SAFETY: region came from self.reserve (trait contract), is
         // live, and is released exactly once. The live mapping extent
         // after reserve()'s trims is round_up(bytes, PAGE) — exactly
-        // what we unmap; no adjacent reservation is touched.
-        let len = region.bytes().checked_next_multiple_of(PAGE);
-        if let Some(len) = len {
-            Self::sys_trim(region.start(), len);
-        }
+        // what we unmap; no adjacent reservation is touched. The pointer
+        // carries the mapping's provenance.
+        let Some(len) = region.bytes().checked_next_multiple_of(PAGE) else {
+            return;
+        };
+        Self::sys_trim(region.base_ptr().as_ptr(), len);
     }
 }

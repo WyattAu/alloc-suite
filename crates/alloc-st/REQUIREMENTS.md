@@ -1,0 +1,63 @@
+# alloc-st REQUIREMENTS
+
+Status: v0 (2026-12-15) · Verification tiers: unit, replay (determinism),
+wasm (wasmtime), miri · Parent: docs/ROADMAP-5Y.md S1.09 (built early
+under ADR-0000)
+
+## REQ-ST-001 — span carving
+
+Spans (64 KiB) are carved from 2 MiB super-pages on demand; span 0 is
+never allocated (metadata); freed spans return to their super-page;
+fully-free super-pages would return to the base (S1.09 v1 — the
+release-to-base path is stubbed until S3's decommit policy, marked by
+the free-list bookkeeping already in place).
+
+- Unit tier: tests/st_basic.rs::span_exhaustion_carves_a_new_span — green
+- Miri tier: freelist + meta writes under miri — see verification log
+
+## REQ-ST-002 — small-object engine
+
+`class_for` selects the span's size class; alloc pops the intrusive
+freelist; free pushes back into the owning span's freelist (span found
+by masking — zero per-allocation header); full spans move to a full
+list and re-enter service on their next free.
+
+- Unit tier: tests/st_basic.rs (alloc distinctness, LIFO reuse, class
+  separation via span meta) — **green**
+- Miri tier: engine end-to-end — see verification log
+
+## REQ-ST-003 — dedicated paths
+
+Sizes ≤ 64 KiB / alignment ≤ 64 KiB carve a dedicated span (single
+object, class_idx 0); larger or over-aligned-beyond-span requests go
+straight to the base and are tracked exactly. Refusal semantics honest:
+StaticBase's single claim means heap-space exhaustion returns
+`StError::Oom` (mapped to null by the `global` wrapper).
+
+- Unit tier: tests/st_basic.rs::large_objects_take_the_dedicated_path — green
+
+## REQ-ST-004 — determinism
+
+Same op sequence on a fresh instance ⇒ bit-identical addresses
+(single-threaded LIFO, no randomness). This is the substrate of the G1
+determinism gate and trade-tester replay.
+
+- Replay tier: tests/st_replay.rs (pure alloc replay + alloc/free
+  replay) — **green**
+
+## REQ-ST-005 — single-threaded contract
+
+`StAlloc` fast paths take `&mut self`; the `global` wrapper's `Sync`
+impl rests solely on the documented single-thread discipline. The loom
+scaffold (alloc-core tests/loom.rs) is the pattern alloc-mt will
+replace this with in S2.
+
+## Verification log
+
+| date | tier | scope | result |
+|---|---|---|---|
+| 2026-12-15 | unit | st_basic (7 tests, all features) | green |
+| 2026-12-15 | replay | determinism (2 formulations) | green |
+| 2026-12-15 | wasm | st suite under wasmtime/wasip1 | green (9 tests) |
+| 2026-12-15 | miri | full engine over StaticBase | see log (run 2026-12-15) |
+| pending | kani | slot-chain bounds, placement of carving invariants | S1.04 extension |

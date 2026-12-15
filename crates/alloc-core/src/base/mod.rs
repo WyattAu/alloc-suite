@@ -7,6 +7,7 @@
 //! only audited `unsafe`, scoped and counted per ADR-0007.
 
 use core::num::NonZeroUsize;
+use core::ptr::NonNull;
 
 pub mod staticbase;
 #[cfg(unix)]
@@ -19,20 +20,46 @@ pub use mmap::MmapBase;
 /// A reserved address range: `[start, start + bytes)`. A handle, not a
 /// reference — converting `start` to a pointer is the caller's audited
 /// decision (and only after the backing allocator says the range is live).
+///
+/// Provenance (miri discipline): `ptr` carries the allocation's
+/// provenance; every dereference must go through
+/// `ptr.as_ptr().with_addr(addr)` — never through integer casts. `start`
+/// is kept alongside for const arithmetic (I5/I6 masks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Region {
     start: usize,
+    ptr: NonNull<u8>,
     bytes: NonZeroUsize,
 }
 
 impl Region {
-    /// Total constructor: `None` when `bytes == 0` or `start + bytes`
-    /// overflows.
+    /// Pure-arithmetic constructor (no provenance): for kani harnesses
+    /// and tests that never dereference. Backends use
+    /// [`Region::from_ptr`].
     #[must_use]
     pub const fn new(start: usize, bytes: NonZeroUsize) -> Option<Self> {
         let b = bytes.get();
         if start.checked_add(b).is_some() {
-            Some(Self { start, bytes })
+            // dangling ptr: this Region carries NO provenance — that is
+            // exactly what `new` means; `from_ptr` is the
+            // dereferenceable form.
+            Some(Self {
+                start,
+                ptr: NonNull::dangling(),
+                bytes,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Provenance-carrying constructor: `ptr` must point at the start of
+    /// the live reservation. `None` when `start + bytes` overflows.
+    #[must_use]
+    pub fn from_ptr(ptr: NonNull<u8>, bytes: NonZeroUsize) -> Option<Self> {
+        let start = ptr.as_ptr().addr();
+        if start.checked_add(bytes.get()).is_some() {
+            Some(Self { start, ptr, bytes })
         } else {
             None
         }
@@ -42,6 +69,13 @@ impl Region {
     #[must_use]
     pub const fn start(&self) -> usize {
         self.start
+    }
+
+    /// Provenance-carrying pointer to `start`. Derive interior pointers
+    /// with `.with_addr(addr)` — never integer-cast.
+    #[must_use]
+    pub const fn base_ptr(&self) -> NonNull<u8> {
+        self.ptr
     }
 
     /// Length in bytes (never zero by construction).

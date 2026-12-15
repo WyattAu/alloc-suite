@@ -8,6 +8,7 @@
 
 use core::sync::atomic::AtomicU8;
 use core::num::NonZeroUsize;
+use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use super::{BaseAlloc, BaseError, Region};
@@ -23,6 +24,12 @@ pub struct StaticBase {
     claimed: AtomicBool,
 }
 
+// SAFETY: the region's pointer is derived from `&'static [AtomicU8]` —
+// shared forever, never mutated through it by the base itself; sharing
+// StaticBase across threads is therefore sound.
+#[allow(unsafe_code)] // ADR-0007: the Sync impl is the sharing contract
+unsafe impl Sync for StaticBase {}
+
 impl StaticBase {
     /// Wrap a forever-shared byte buffer. `None` when the slice is empty
     /// or its address range overflows (never in practice).
@@ -31,10 +38,11 @@ impl StaticBase {
         if buf.is_empty() {
             return None;
         }
-        let start = buf.as_ptr().addr();
-        // proven bound: len ≤ isize::MAX for any real slice
-        let bytes = buf.len();
-        Region::new(start, NonZeroUsize::new(bytes)?).map(|chunk| Self {
+        Region::from_ptr(
+            NonNull::from(buf).cast::<u8>(),
+            NonZeroUsize::new(buf.len())?,
+        )
+        .map(|chunk| Self {
             chunk,
             claimed: AtomicBool::new(false),
         })

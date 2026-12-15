@@ -1,0 +1,39 @@
+[package]
+name = "alloc-st"
+description = "Single-threaded allocator core for the alloc-suite: span carving on 2 MiB super-pages, per-class intrusive free lists, dedicated large-object path. Deterministic by construction (same op sequence = same addresses)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(kani)'] }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+module_name_repetitions = "allow"
+multiple_crate_versions = "allow"
+
+[dependencies]
+alloc-core = { path = "../alloc-core", default-features = false }
+
+[features]
+default = []
+# `#[global_allocator]` wrapper over `MmapBase` (std; the seam lives in
+# alloc-core per ADR-0007 — alloc-st adds the slot-freelist seam per
+# ADR-0011).
+global = ["alloc-core/base-mmap", "alloc-core/base-static"]
+# Embedded backing without OS calls.
+base-static = ["alloc-core/base-static"]
+
+[dev-dependencies]
+# miri/wasm-friendly: no OS calls needed — tests drive StaticBase.
