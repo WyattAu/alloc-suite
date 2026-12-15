@@ -1,0 +1,82 @@
+//! Output formats: bench-hub iai text lines and a human table.
+
+use std::fmt::Write;
+
+use crate::runner::SuiteResult;
+
+/// bench-hub iai text form: one `bench metric value` line per measurement.
+/// Metric `per_op_ns` (unit `ns` in bench-hub) is the gate metric; lower
+/// is better and bench-hub's noise floor decides regressions.
+#[must_use]
+pub fn iai_lines(res: &SuiteResult) -> Vec<String> {
+    let mut lines = Vec::new();
+    for r in &res.results {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // display rounding
+        let ns = r.per_op_ns_min.round() as u64;
+        lines.push(format!("{} per_op_ns {}", r.name, ns));
+    }
+    lines
+}
+
+/// Human-readable table with spread and provenance.
+#[must_use]
+pub fn human_table(res: &SuiteResult) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{:<14} {:>12} {:>12} {:>8} {:>12}",
+        "workload", "min ns/op", "max ns/op", "rounds", "ops"
+    );
+    for r in &res.results {
+        #[allow(clippy::cast_precision_loss)] // display rounding
+        let min = format!("{:.0}", r.per_op_ns_min);
+        #[allow(clippy::cast_precision_loss)] // display rounding
+        let max = format!("{:.0}", r.per_op_ns_max);
+        let _ = writeln!(
+            out,
+            "{:<14} {:>12} {:>12} {:>8} {:>12}",
+            r.name, min, max, r.rounds, r.ops
+        );
+    }
+    if !res.skipped.is_empty() {
+        out.push_str("\nnot run:\n");
+        for (name, why) in &res.skipped {
+            let _ = writeln!(out, "  {name:<14} {why}");
+        }
+    }
+    let _ = writeln!(
+        out,
+        "\nconfig: rounds={} ops={} seed={:#x} st_only={}",
+        res.config.rounds, res.config.ops, res.config.seed, res.config.st_only
+    );
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{human_table, iai_lines};
+    use crate::runner::{run, BenchConfig};
+
+    #[test]
+    fn iai_lines_are_wellformed() {
+        let cfg = BenchConfig { rounds: 1, ops: 2_000, ..BenchConfig::default() };
+        let res = run(&cfg);
+        let lines = iai_lines(&res);
+        assert!(lines.len() > 1, "expected measured rows");
+        for l in &lines {
+            let parts: Vec<&str> = l.split(' ').collect();
+            assert_eq!(parts.len(), 3, "iai line must be bench metric value: {l}");
+            assert_eq!(parts.get(1), Some(&"per_op_ns"));
+            assert!(parts.last().and_then(|v| v.parse::<u64>().ok()).is_some(), "value must parse: {l}");
+        }
+    }
+
+    #[test]
+    fn table_mentions_config_and_skips() {
+        let cfg = BenchConfig { rounds: 1, ops: 2_000, st_only: true, ..BenchConfig::default() };
+        let res = run(&cfg);
+        let t = human_table(&res);
+        assert!(t.contains("st_only=true"));
+        assert!(t.contains("larson_t2"), "skipped MT rows must be listed");
+    }
+}

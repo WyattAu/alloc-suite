@@ -1,0 +1,16 @@
+[package]
+name = "alloc-bench"
+description = "Pre-registered allocator benchmark harness: mimalloc-bench-derived workloads, fixed-op-budget steady-state, min-of-N interleaved, bench-hub record emission"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Deliberately dependency-free: the harness must never compete with the
+# allocator for lock contention on third-party code (std only).
