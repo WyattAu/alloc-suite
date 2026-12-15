@@ -43,9 +43,12 @@ fn layout(size: usize, align: usize) -> core::alloc::Layout {
 /// A fixed operation schedule (sizes shuffled by a frozen LCG).
 fn schedule() -> Vec<(usize, usize)> {
     let sizes = [16usize, 64, 128, 256, 1024];
+    // miri interprets at ~1/100 speed: fewer ops keeps the suite tractable
+    // while preserving the property (same ops twice = same addresses).
+    let n = if cfg!(miri) { 8 } else { 256 };
     let mut s = 0x5EEDu64;
     let mut out = Vec::new();
-    for _ in 0..256 {
+    for _ in 0..n {
         s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         let idx = ((s >> 33) as usize) % sizes.len();
         out.push((sizes.get(idx).copied().unwrap_or(16), 8));

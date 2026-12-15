@@ -59,5 +59,6 @@ replace this with in S2.
 | 2026-12-15 | unit | st_basic (7 tests, all features) | green |
 | 2026-12-15 | replay | determinism (2 formulations) | green |
 | 2026-12-15 | wasm | st suite under wasmtime/wasip1 | green (9 tests) |
-| 2026-12-15 | miri | full engine over StaticBase | see log (run 2026-12-15) |
+| 2026-12-15 | miri | st_basic (7/7, all engine paths) | **green** (`-Zmiri-ignore-leaks` for the intentional fixture backings) |
+| 2026-12-15 | miri | st_replay | **NOT CLAIMED** — interpretation cost on the 2 MiB zeroed backings does not converge (hours for 8 ops); native determinism tests cover the property, st_basic miri covers every engine path |
 | pending | kani | slot-chain bounds, placement of carving invariants | S1.04 extension |
