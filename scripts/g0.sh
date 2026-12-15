@@ -26,14 +26,32 @@ BIN="$CARGO_TARGET_DIR/release/alloc-bench"
 FLAGS=(run --rounds "$ROUNDS" --ops "$OPS" --seed "$SEED" --out "$RESULTS/g0.iai")
 if [ "$ST_ONLY" = "1" ]; then FLAGS+=(--st-only); fi
 if [ -n "$PIN_CORES" ]; then BIN=(taskset -c "$PIN_CORES" "$BIN"); else BIN=("$BIN"); fi
+CAL_FLOOR="${CAL_FLOOR:-2.0}"
 
-echo "== run A (cores: ${PIN_CORES:-auto})"
+echo "== calibration A"
 sleep "$SETTLE_SECS"
+CAL_A="$("${BIN[@]}" calibrate --millis 2000)"
+echo "$CAL_A" > "$RESULTS/cal_a.txt"
+echo "== run A (cores: ${PIN_CORES:-auto}, cal $CAL_A)"
 "${BIN[@]}" "${FLAGS[@]}" 2>&1 | tee "$RESULTS/g0a.log"
 cp "$RESULTS/g0.iai" "$RESULTS/g0a/iai.txt"
-echo "== run B"
+echo "== calibration B"
+sleep "$SETTLE_SECS"
+CAL_B="$("${BIN[@]}" calibrate --millis 2000)"
+echo "$CAL_B" > "$RESULTS/cal_b.txt"
+echo "== run B (cal $CAL_B)"
 "${BIN[@]}" "${FLAGS[@]}" 2>&1 | tee "$RESULTS/g0b.log"
 cp "$RESULTS/g0.iai" "$RESULTS/g0b/iai.txt"
+
+# Calibration canary gate (PRE-REG-G0 amendment v4): machine state must
+# match across the pair, else the runs are void — exit 3.
+DRIFT=$(awk -v a="$CAL_A" -v b="$CAL_B" 'BEGIN { m = (a < b) ? a : b; if (m <= 0) { print 999 } else { d = (a > b ? a - b : b - a); printf "%.2f", (d / m) * 100 } }')
+echo "== calibration drift: ${DRIFT}% (floor ${CAL_FLOOR}%)"
+VOID=$(awk -v d="$DRIFT" -v f="$CAL_FLOOR" 'BEGIN { print (d > f) ? 1 : 0 }')
+if [ "$VOID" = "1" ]; then
+  echo "VOID: machine state drifted between runs; rerun in a quiet window" >&2
+  exit 3
+fi
 
 BH="${BENCH_HUB:-bench-hub}"
 if [ "${SKIP_HUB:-0}" = "1" ]; then

@@ -119,3 +119,22 @@ rounds inherits teardown noise.
   `mt_only=false` workloads comes from the `--st-only` pass; gate
   evidence for `mt_only=true` workloads comes from the full pass.
   Non-designated rows are still reported (transparency) but never gate.
+
+## Amendment v4 (same day, before revalidation)
+
+v3b on hosting01 falsified the thermal hypothesis: a 10 s settle did not
+stabilize ST (sta clean at -3.3..-1.3%, stb +4..14% REGRESS). The drift
+is bidirectional and intermittent across minutes on a host that shares
+silicon with tenant VMs — HOST-PINNING's "no background load" was an
+operator discipline, not an enforced gate.
+
+- `alloc-bench calibrate --millis N`: pure-compute, zero-allocation
+  xorshift loop printing ops/sec — a machine-state canary the allocator
+  cannot influence.
+- `scripts/g0.sh`: calibrate before run A and before run B; pair is
+  **VOID (exit 3)** when calibration drifts >2% (`CAL_FLOOR`). G0 PASS
+  now requires: calibration A/B within 2% AND designated-pass compare
+  within ±3%.
+- MT evidence from v3 stands (6/6 designated PASS, both invocations).
+- v4 revalidation of hosting01 ST recorded in the campaign log after
+  this commit.

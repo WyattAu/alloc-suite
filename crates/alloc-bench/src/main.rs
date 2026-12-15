@@ -1,6 +1,13 @@
 //! alloc-bench CLI: run the pre-registered suite, emit bench-hub iai text
 //! and a human table. Dependency-free argument parsing (T1 tooling).
+//!
+//! `calibrate` (PRE-REG-G0 amendment v4) runs a fixed pure-compute,
+//! zero-allocation loop and prints ops/sec. g0.sh records it before each
+//! timed run; a >2% calibration drift between run A and run B voids the
+//! pair mechanically — shared-host interference becomes evidence instead
+//! of hope.
 
+use std::hint::black_box;
 use std::process::ExitCode;
 
 use alloc_bench::report;
@@ -18,7 +25,7 @@ fn main() -> ExitCode {
 
 fn usage() -> String {
     "usage: alloc-bench run [--rounds N] [--ops N] [--seed HEX] [--st-only] \
-     [--workloads a,b] [--out FILE]\n       alloc-bench list"
+     [--workloads a,b] [--out FILE]\n       alloc-bench calibrate [--millis N]\n       alloc-bench list"
         .to_string()
 }
 
@@ -29,12 +36,14 @@ struct Args {
     st_only: bool,
     only: Vec<String>,
     out: Option<String>,
+    millis: u64,
     mode: Mode,
 }
 
 enum Mode {
     Run,
     List,
+    Calibrate,
 }
 
 /// Hand-rolled parse; every failure is a user-facing usage error.
@@ -44,6 +53,7 @@ fn parse_args() -> Result<Args, String> {
     let mode = match first.as_str() {
         "run" => Mode::Run,
         "list" => Mode::List,
+        "calibrate" => Mode::Calibrate,
         _ => return Err(format!("unknown mode '{first}'\n{}", usage())),
     };
     let mut a = Args {
@@ -53,6 +63,7 @@ fn parse_args() -> Result<Args, String> {
         st_only: false,
         only: Vec::new(),
         out: None,
+        millis: 2_000,
         mode,
     };
     while let Some(flag) = it.next() {
@@ -78,6 +89,10 @@ fn parse_args() -> Result<Args, String> {
                 a.only = v.split(',').map(str::trim).map(String::from).collect();
             }
             "--out" => a.out = Some(val_of("--out")?),
+            "--millis" => {
+                let v = val_of("--millis")?;
+                a.millis = v.parse().map_err(|_| format!("--millis: '{v}' is not a number"))?;
+            }
             other => return Err(format!("unknown flag '{other}'\n{}", usage())),
         }
     }
@@ -100,6 +115,30 @@ fn run_cli() -> Result<(), String> {
                 };
                 println!("{:<14} threads={} mt_only={} {}", w.name, w.threads, w.mt_only, status);
             }
+            Ok(())
+        }
+        Mode::Calibrate => {
+            // Pure compute, zero allocation: xorshift chain over a
+            // black-boxed accumulator. Slowdown here == machine state
+            // slowdown everywhere; the allocator plays no role.
+            let per_iter = 512_u64; // inner xorshift steps per op unit
+            let t0 = std::time::Instant::now();
+            let mut ops: u64 = 0;
+            let mut rng = alloc_bench::rng::SplitMix64::new(args.seed);
+            let deadline = t0 + std::time::Duration::from_millis(args.millis);
+            let mut acc: u64 = 0;
+            while std::time::Instant::now() < deadline {
+                for _ in 0..per_iter {
+                    acc ^= rng.next_u64();
+                    acc = acc.wrapping_mul(0x94D0_49BB_1331_11EB);
+                }
+                black_box(acc);
+                ops += per_iter;
+            }
+            let secs = t0.elapsed().as_secs_f64();
+            #[allow(clippy::cast_precision_loss)] // calibration metric
+            let ops_sec = ops as f64 / secs;
+            println!("{ops_sec:.0}");
             Ok(())
         }
         Mode::Run => {
