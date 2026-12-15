@@ -138,3 +138,14 @@ operator discipline, not an enforced gate.
 - MT evidence from v3 stands (6/6 designated PASS, both invocations).
 - v4 revalidation of hosting01 ST recorded in the campaign log after
   this commit.
+
+## Amendment v5 (2026-12-15, scope clarification — no protocol change)
+
+Suite scope is versioned: **G0 suite v1 = the 9 implemented workloads**
+(churn_st, vec_matrix, larson_t1/t2/t4, xmalloc_t2/t4, mstress_t2/t4) —
+the registry's TODO rows (barnes_hut, malloc_large, sh6/sh8,
+cache_thrash, thread_churn, serde_churn) are **suite v2**, landing in
+S1.02 with their own evidence rows and a full protocol re-run. The
+incomplete-registry honesty of S1.01 stands: v1 is what G0 stamps,
+v2 extends the registered suite the same way this addendum extends the
+protocol — dated, before its data exists.

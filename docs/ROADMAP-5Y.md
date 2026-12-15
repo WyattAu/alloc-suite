@@ -257,20 +257,21 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 | Adoption direction | alloc-kit adopts suite cores at S5.12; until then the suite consumes alloc-kit counters (S1.05) as first dependent |
 | 64-thread snmalloc claim | dropped from matrix (no 64c hardware) |
 
-### ADR register (open, in sprint order)
+### ADR register
 
-| ADR | Question | Decided in |
+| ADR | Question | Status |
 |---|---|---|
-| ADR-0001 | alloc-arena vs ds-kit seeded arenas: wrapper, deferral, or absorption | Y1 contingency window (S1.17–S1.22) |
-| ADR-0002 | size-class table geometry | S1.09 |
-| ADR-0003 | remote-free design: owner-queue vs message-queue | S2.03, by head-to-head data |
-| ADR-0004 | decommit policy + hysteresis constants | S3.03 |
-| ADR-0005 | hugepage span scheme | S3.01 |
-| ADR-0006 | hardening policy-stack shape | S4.01 |
+| ADR-0000 | G0 lock semantics: claims vs construction | **DECIDED 2026-12-15**: gates claims, not construction — alloc-core builds under lock, no numbers published until stamp |
+| ADR-0001 | alloc-arena vs ds-kit seeded arenas: wrapper, deferral, or absorption | open — Y1 contingency window (S1.17–S1.22) |
+| ADR-0002 | size-class table geometry | open — S1.09 (provisional table live in alloc-core v0) |
+| ADR-0003 | remote-free design: owner-queue vs message-queue | open — S2.03, by head-to-head data |
+| ADR-0004 | decommit policy + hysteresis constants | open — S3.03 |
+| ADR-0005 | hugepage span scheme | open — S3.01 |
+| ADR-0006 | hardening policy-stack shape | open — S4.01 |
 
-### Next actions (S1.01 prerequisites)
+### Next actions (updated 2026-12-15, post-S1.01 session)
 
-- Workspace `Cargo.toml`: tier-A lint posture mirroring alloc-kit (`unsafe_code = "deny"` at workspace root — seam exceptions arrive per-crate with ADR justification; `check-cfg` for `loom`/`kani`; estate baselines for edition/rust-version).
-- `crates/` scaffold from the copier template family (os-core demonstrates the verified shape).
-- alloc-bench first commit: workload table (mimalloc-bench ports + Rust-specific set) + bench-hub record writer.
-- Gate order is fixed: nothing downstream of G0 starts before the noise floor is proven <±3% on two hosts.
+- DONE: alloc-bench v1 (9 workloads, runner, canary, bench-hub wiring); PRE-REG v5 scope split (suite v1 = 9, suite v2 = S1.02); ADR-0000; alloc-core v0 substrate (classes, super-page geometry, meta addressing, 8-variant invariant table, both wasm targets build-only).
+- Nightly (autonomous): host01 `g0-st.timer` 04:00 GMT; workstation `g0-ws.timer` 04:10 local (ST + MT passes). G0 stamps when ST evidence passes canary on both hosts.
+- Next session: read nightly results → if PASS, stamp G0 in CAMPAIGN-G0 + roadmap §7; alloc-core continues (wasmtime test harness for geometry tests — alloc-kit precedent, `test(wasm)` commit — then mmap seam with audited unsafe + ADR-0007 seam design).
+- S1.02 remains gated on G0 stamp for its bench-dependent half; counters infra (VmHWM, perf) may proceed as harness work (same ADR-0000 rationale).

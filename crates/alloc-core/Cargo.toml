@@ -1,0 +1,15 @@
+[package]
+name = "alloc-core"
+description = "Substrate for the alloc-suite: size-class tables, super-page/span geometry, O(1) metadata arithmetic, invariant table. Pure safe integer math — no allocation, no OS calls, no unsafe."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Deliberately empty: pure `core` substrate (no_std).

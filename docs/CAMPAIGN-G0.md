@@ -18,7 +18,7 @@ Gate verdict as of this log: **G0 LOCKED** — evidence partial.
 | v4 (1f6c2c9) | host01 | ST | canary | **canary drift 18.6% / 8.4% → VOID ×2** | VOID — interference measured |
 | v4b (9f67043) | host01 | ST | canary + wait_quiet | quiet-check passed, then **43.06% drift → VOID** | VOID — minute-scale stability does not predict the pair |
 | v4c | host01 | ST | nightly timer 04:00 GMT | scheduled, Persistent=true, canary-gated | pending first trigger (same night) |
-| v4 | workstation | all | canary | not run: load 8.84 (>1 floor) | pending quiet window |
+| v4 | workstation | all | canary | not run: load 8.84 (>1 floor) | pending nightly timer (`g0-ws.timer`, 04:10 local, installed 2026-12-15, ST+MT passes) |
 
 ## Findings (in order of discovery)
 

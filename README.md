@@ -7,8 +7,11 @@ cores at 1.0 (S5.12).
 
 ## Crates (planned)
 
-alloc-core · alloc-bench · alloc-st · alloc-mt · alloc-numa ·
-alloc-secure · alloc-c · alloc-arena · alloc-wasm · alloc-prof
+| crate | status |
+|---|---|
+| alloc-bench | **v1 live** — 9 workloads, min-of-N interleaved runner, calibration canary, bench-hub iai emission |
+| alloc-core | **v0 live** — class table, super-page geometry, meta addressing, invariant table I1–I9; wasm32 both targets (build-only) |
+| alloc-st / alloc-mt / alloc-numa / alloc-secure / alloc-c / alloc-arena / alloc-wasm / alloc-prof | planned (roadmap) |
 
 alloc-kit remains the counting/budget layer and the suite's first
 dependent. Dogfooded substrate: bench-kit, bench-hub, conformance-kit,
@@ -18,8 +21,10 @@ invariant-table pattern.
 
 ## Start here
 
-- docs/ROADMAP-5Y.md — the 110-sprint roadmap, gates, replacement matrix,
-  claim bounds, and the rigor methodology (§11).
-- Status: seed phase (DRAFT v2, 2026-12-15). License: Apache-2.0 (to be
-  declared in the workspace Cargo.toml when crates land; tier-A lint
-  posture mirroring alloc-kit, with a controlled unsafe-seam budget).
+- docs/ROADMAP-5Y.md — 110-sprint roadmap, gates, replacement matrix,
+  claim bounds, rigor methodology (§11), decision log (§12).
+- docs/PRE-REG-G0.md — registered G0 protocol (amendments v2–v5 dated).
+- docs/CAMPAIGN-G0.md — evidence log: MT PASS on hosting01; ST pending
+  nightly canary-gated runs.
+- Status: S1.01 gate open (G0 stamping); S1.03 substrate started under
+  ADR-0000. License: Apache-2.0.
