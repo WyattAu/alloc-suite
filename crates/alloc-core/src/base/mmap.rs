@@ -27,8 +27,10 @@ impl MmapBase {
     /// kernel mapping. Returns `(start, head_len, tail_start, tail_len)`
     /// — all four inside `[r0, r0 + over_page)`, trims page-aligned.
     /// Plain `Option` returns (no `?`) — const fn keeps `?` unstable.
+    /// `pub(crate)`: visible to the kani harness (verify.rs, K5) without
+    /// leaving the crate.
     #[must_use]
-    const fn placement(
+    pub(crate) const fn placement(
         r0: usize,
         over_page: usize,
         bytes: usize,

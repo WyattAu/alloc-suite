@@ -1,0 +1,47 @@
+# Estate tier-A gate matrix for alloc-suite (mirrors alloc-kit/ci.yml,
+# which consumes the shared rust-kit workflow from engineering-standards).
+# The kani job enforces the #[cfg(kani)] harnesses in alloc-core
+# (src/verify.rs); results are recorded in crates/alloc-core/REQUIREMENTS.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *" # daily: catches the nightly loom run too
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@13ddb6cfd04b
+    with:
+      tier: a
+      all-features: true
+      miri: true
+      machete: true
+      coverage-test-threads: "4"
+  # Model-checking gate (A3): the cfg(kani) harnesses in alloc-core
+  # (src/verify.rs). Pin = the version local evidence was produced with;
+  # bump only alongside a fresh local verification pass.
+  kani:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/kani-target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cargo kani
+        uses: model-checking/kani-github-action@69d357bade1eb7b32bc3fc3d5c3d173c5bfa5237  # v1
+        with:
+          kani-version: "0.67.0"
+          command: "cargo-kani"
+          args: "-p alloc-core --all-features"

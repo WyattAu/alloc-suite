@@ -139,6 +139,17 @@ operator discipline, not an enforced gate.
 - v4 revalidation of hosting01 ST recorded in the campaign log after
   this commit.
 
+## Amendment v6 (2026-12-15 — ADR-0008 tiered hosts, ratified)
+
+Measured basis: 3 canary VOIDs on hosting01 ST (18.6% / 43.06% / 7.61%
+drift) with MT immune (0.00%) in the same windows; 1 no-quiet-window VOID
+on the workstation. G0's two-host requirement becomes **tiered**:
+ST-designated workloads gate on workstation canary-gated pairs;
+MT-designated workloads gate on hosting01 (banked) plus workstation
+pairs. hosting01 nightly ST attempts continue as noise-map collection
+and re-enter the gate if a stable ≤2% window emerges (dated addendum).
+See docs/adr/ADR-0008-tiered-hosts.md.
+
 ## Amendment v5 (2026-12-15, scope clarification — no protocol change)
 
 Suite scope is versioned: **G0 suite v1 = the 9 implemented workloads**

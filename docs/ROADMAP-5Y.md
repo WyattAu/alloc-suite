@@ -268,7 +268,10 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 | ADR-0004 | decommit policy + hysteresis constants | open — S3.03 |
 | ADR-0005 | hugepage span scheme | open — S3.01 |
 | ADR-0006 | hardening policy-stack shape | open — S4.01 |
-| ADR-0007 | OS seam: scope, budget, lint mechanism | **DECIDED 2026-12-15**: 2-FNI budget in base/mmap.rs, crate allow + root deny, miri gate S1.04 |
+| ADR-0007 | OS seam: scope, budget, lint mechanism | **DECIDED 2026-12-15**: 2-fn budget in base/mmap.rs, crate allow + root deny, miri gate S1.04 |
+| ADR-0008 | tiered-host measurement doctrine | **DECIDED 2026-12-15 (ratified)**: workstation = ST-truth (3 daily attempts), host01 = MT + noise-map; G0 redefined v6; host01 ST re-enters gate if a ≤2% window emerges |
+| ADR-0009 | S1.04-before-S1.09 ordering | **DECIDED 2026-12-15 (ratified)**: correctness rig precedes allocator construction; soaks start the day their subject exists (wall-clock long pole) |
+| ADR-0010 | kani harness placement + bounds policy | **DECIDED 2026-12-15**: harnesses in src/verify.rs (alloc-kit pattern), bounds in header + REQUIREMENTS.md, unwind 64, placement made `pub(crate)` for harness access; kani 0.67.0 pin in CI |
 
 ### Next actions (updated 2026-12-15, post-S1.01 session)
 

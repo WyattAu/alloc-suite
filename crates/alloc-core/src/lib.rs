@@ -29,6 +29,9 @@ pub mod base;
 pub mod class;
 pub mod superpage;
 
+#[cfg(kani)]
+pub mod verify;
+
 /// Compile-time invariant assertions — the cheap half of the invariant
 /// table (the rest lives in docs/INVARIANTS.md + model tests).
 mod const_invariants {

@@ -39,3 +39,10 @@ base-mmap = []
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", default-features = false }
+
+# Native-only test deps: proptest/loom use threads and OS schedulers that
+# do not exist under wasm32 (io-lanes); the plain tests stay wasm-runnable
+# (alloc-kit pattern).
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+proptest = "1"
+loom = "0.7"
