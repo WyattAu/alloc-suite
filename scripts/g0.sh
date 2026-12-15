@@ -14,7 +14,9 @@ ST_ONLY="${ST_ONLY:-1}"
 PIN_CORES="${PIN_CORES:-}"
 SETTLE_SECS="${SETTLE_SECS:-2}"
 REPO="WyattAu/alloc-suite"
-COMMIT="$(git rev-parse HEAD)"
+# -c safe.directory: systemd services get no HOME, so global gitconfig
+# fixes don't apply (host01 nightly #1 lesson, 2026-12-15)
+COMMIT="$(git -c safe.directory="$(pwd)" rev-parse HEAD)"
 ROOT="$(pwd)"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/cargo-target}"
 RESULTS="${RESULTS:-$ROOT/results}/${PASS:-g0}"

@@ -268,6 +268,7 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 | ADR-0004 | decommit policy + hysteresis constants | open — S3.03 |
 | ADR-0005 | hugepage span scheme | open — S3.01 |
 | ADR-0006 | hardening policy-stack shape | open — S4.01 |
+| ADR-0007 | OS seam: scope, budget, lint mechanism | **DECIDED 2026-12-15**: 2-FNI budget in base/mmap.rs, crate allow + root deny, miri gate S1.04 |
 
 ### Next actions (updated 2026-12-15, post-S1.01 session)
 
