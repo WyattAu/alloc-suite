@@ -376,7 +376,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         let Some(sid_pos) = self
             .dedicated_spans
             .iter()
-            .position(|&s| {
+            .rposition(|&s| {
                 // proven bound: s < spans.len() (ids are registry indices)
                 #[allow(clippy::indexing_slicing)]
                 let info = self.spans[s as usize];
@@ -409,6 +409,13 @@ impl<B: BaseAlloc> StAlloc<B> {
         // proven bound: sp < free_spans.len()
         #[allow(clippy::indexing_slicing)]
         self.free_spans[sp].push(idx);
+        // invalidate the registry entry (see dealloc_small's return path)
+        #[allow(clippy::indexing_slicing)] // sid < spans.len()
+        {
+            let info = &mut self.spans[sid as usize];
+            info.sp = u32::MAX;
+            info.idx = u8::MAX;
+        }
         true
     }
 
@@ -442,7 +449,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         let Some(sid_pos) = self
             .spans
             .iter()
-            .position(|s| s.sp as usize == sp && u32::from(s.idx) == u32::try_from(idx).unwrap_or(32))
+            .rposition(|s| s.sp as usize == sp && u32::from(s.idx) == u32::try_from(idx).unwrap_or(32))
         else {
             return;
         };

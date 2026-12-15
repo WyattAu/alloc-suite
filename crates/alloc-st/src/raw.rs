@@ -38,6 +38,11 @@ pub unsafe fn pop_slot(base: *mut u8, cs: usize) -> (u32, bool) {
     // carve_span_freelist/push_slot. Provenance via `with_addr` from the
     // super-page pointer.
     let head = unsafe { ptr::read_unaligned(head_ptr.cast::<u32>()) };
+    debug_assert!(
+        head != END && (head as usize) * cs < alloc_core::superpage::SPAN_BYTES,
+        "pop_slot: corrupt chain head {head} (cs {cs}, base {:#x})",
+        base.addr()
+    );
     // SAFETY: slot_ptr is inside the span (head < slots by freelist
     // construction) and holds the next-index u32 written on push/carve.
     let next = unsafe { ptr::read_unaligned(base.with_addr(slot_int + head as usize * cs).cast::<u32>()) };
@@ -64,6 +69,11 @@ pub unsafe fn push_slot(base: *mut u8, cs: usize, slot: u32) -> bool {
     let head_ptr = base.with_addr(meta_ptr.addr() + offset_of!(SpanMeta, free_head));
     // SAFETY: head_ptr contract as in pop_slot.
     let prev = unsafe { ptr::read_unaligned(head_ptr.cast::<u32>()) };
+    debug_assert!(
+        (slot as usize) * cs < alloc_core::superpage::SPAN_BYTES,
+        "push_slot: slot {slot} outside span (cs {cs}, base {:#x})",
+        base.addr()
+    );
     let slot_ptr = base.with_addr(base.addr() + slot as usize * cs);
     // SAFETY: slot_ptr inside the span; the slot is being freed (caller
     // contract) — writing the chain pointer into it is the freelist
