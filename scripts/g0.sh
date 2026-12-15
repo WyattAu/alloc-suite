@@ -28,15 +28,38 @@ if [ "$ST_ONLY" = "1" ]; then FLAGS+=(--st-only); fi
 if [ -n "$PIN_CORES" ]; then BIN=(taskset -c "$PIN_CORES" "$BIN"); else BIN=("$BIN"); fi
 CAL_FLOOR="${CAL_FLOOR:-2.0}"
 
+# Wait for a quiet window (amendment v4): two consecutive calibrations
+# within CAL_FLOOR. Returns nonzero if none found within CAL_TRIES tries.
+wait_quiet() {
+  local tries="${CAL_TRIES:-10}"
+  local prev=""
+  local i d ok c
+  for i in $(seq 1 "$tries"); do
+    c="$("${BIN[@]}" calibrate --millis 2000)"
+    if [ -n "$prev" ]; then
+      d=$(awk -v a="$prev" -v b="$c" 'BEGIN { m = (a < b) ? a : b; d = (a > b ? a - b : b - a); printf "%.2f", (d / m) * 100 }')
+      echo "quiet-check $i: cal $c drift ${d}%"
+      ok=$(awk -v dd="$d" -v f="$CAL_FLOOR" 'BEGIN { print (dd <= f) ? 1 : 0 }')
+      [ "$ok" = "1" ] && return 0
+    else
+      echo "quiet-check $i: cal $c"
+    fi
+    prev="$c"
+    sleep "${CAL_RETRY_SLEEP:-20}"
+  done
+  echo "no quiet window in $tries tries" >&2
+  return 4
+}
+
 echo "== calibration A"
-sleep "$SETTLE_SECS"
+wait_quiet || exit 4
 CAL_A="$("${BIN[@]}" calibrate --millis 2000)"
 echo "$CAL_A" > "$RESULTS/cal_a.txt"
 echo "== run A (cores: ${PIN_CORES:-auto}, cal $CAL_A)"
 "${BIN[@]}" "${FLAGS[@]}" 2>&1 | tee "$RESULTS/g0a.log"
 cp "$RESULTS/g0.iai" "$RESULTS/g0a/iai.txt"
 echo "== calibration B"
-sleep "$SETTLE_SECS"
+wait_quiet || exit 4
 CAL_B="$("${BIN[@]}" calibrate --millis 2000)"
 echo "$CAL_B" > "$RESULTS/cal_b.txt"
 echo "== run B (cal $CAL_B)"
