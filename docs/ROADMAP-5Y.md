@@ -226,6 +226,7 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 - Pre-registration before every bench campaign (instrument → data → canary → pre-registration gates, ml-experiments discipline); champion + win/loss ledger per sefer-alloc precedent.
 - Long work in a plan ledger; cross-session handoffs via unified-memory; soaks under systemd watchdogs with Telegram alerts.
 - SPEC-CORE spec per crate at v0.5; ADR per pivot and per data-structure choice; DOC-STYLE + PRESENT for all docs; AGENTSPEAK for reports.
+- **Lean runs only on hosting01** (fleet rule 2026-12-15: the workstation janitor kills lean processes on sight). All proof builds (`lake build` for I8/I2 theorems, OmniLean-template checks) execute there via `nix develop -c lake build`; local runs are forbidden, not merely discouraged.
 
 ## 11. Rigor and robustness methodology (the core of this program)
 
