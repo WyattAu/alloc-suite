@@ -231,6 +231,13 @@ impl<B: BaseAlloc> StAlloc<B> {
     /// needed). Returns the new span id.
     #[allow(unsafe_code)] // ADR-0011: drives the meta/carve seam
     fn carve_span(&mut self, c: usize) -> Result<u32, StError> {
+        let (sp, idx) = self.take_free_span()?;
+        self.init_span(sp, idx, c)
+    }
+
+    /// Acquire a free span `(superpage, span index)`, reserving a new
+    /// super-page when needed.
+    fn take_free_span(&mut self) -> Result<(usize, usize), StError> {
         let mut found: Option<(usize, usize)> = None;
         for (ord, list) in self.free_spans.iter_mut().enumerate().rev() {
             if let Some(idx) = list.pop() {
@@ -238,18 +245,57 @@ impl<B: BaseAlloc> StAlloc<B> {
                 break;
             }
         }
-        let Some((sp, idx)) = found else {
-            let region = reserve_superpage(&self.base)?;
-            let ord = self.superpages.len();
-            self.superpages.push(region);
-            // reversed so pop() yields span 1 first (0 is metadata)
-            self.free_spans.push((1..SPANS_PER_SUPER).rev().collect());
-            // proven bound: just pushed
-            #[allow(clippy::indexing_slicing)]
-            let idx = self.free_spans[ord].pop().ok_or(StError::Oom)?;
-            return self.init_span(ord, idx, c);
+        if let Some(x) = found {
+            return Ok(x);
+        }
+        let region = reserve_superpage(&self.base)?;
+        let ord = self.superpages.len();
+        self.superpages.push(region);
+        // reversed so pop() yields span 1 first (0 is metadata)
+        self.free_spans.push((1..SPANS_PER_SUPER).rev().collect());
+        // proven bound: just pushed
+        #[allow(clippy::indexing_slicing)]
+        let idx = self.free_spans[ord].pop().ok_or(StError::Oom)?;
+        Ok((ord, idx))
+    }
+
+    /// Carve a dedicated span: serves exactly one object, so no freelist
+    /// chain is built (a full class-0 chain would be ~8k wasted writes
+    /// per span). Meta marks it Active with an empty chain.
+    #[allow(unsafe_code)] // ADR-0011: meta write on fresh span
+    fn carve_span_dedicated(&mut self) -> Result<u32, StError> {
+        let (sp, idx) = self.take_free_span()?;
+        // proven bounds: sp < superpages.len(); idx < SPANS_PER_SUPER
+        #[allow(clippy::indexing_slicing)]
+        let (base, sp_ptr) = {
+            let region = &self.superpages[sp];
+            (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr())
         };
-        self.init_span(sp, idx, c)
+        #[allow(clippy::cast_possible_truncation)] // registry ≤ u32::MAX
+        let sid = u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?;
+        #[allow(clippy::cast_possible_truncation)] // idx < 32
+        let idx8 = idx as u8;
+        // SAFETY: meta address inside a live super-page; no chain build.
+        unsafe {
+            raw::write_meta(
+                sp_ptr.with_addr(meta_addr(base)),
+                SpanMeta {
+                    state: SpanState::Active as u32,
+                    class_idx: 0,
+                    used_slots: 1,
+                    free_head: END,
+                    reserved: [0; 2],
+                    epoch: 0,
+                },
+            );
+        }
+        self.spans.push(SpanInfo {
+            base,
+            base_ptr: sp_ptr.with_addr(base),
+            sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
+            idx: idx8,
+        });
+        Ok(sid)
     }
 
     /// Turn super-page `sp`'s span `idx` into a live span for class `c`.
@@ -306,7 +352,7 @@ impl<B: BaseAlloc> StAlloc<B> {
     #[allow(unsafe_code)] // ADR-0011: drives the carve/meta seam
     fn alloc_dedicated(&mut self, layout: core::alloc::Layout) -> Result<NonNull<u8>, StError> {
         if layout.size() <= SPAN_BYTES && layout.align() <= SPAN_BYTES {
-            let sid = self.carve_span(0)?; // class_idx 0 = dedicated marker
+            let sid = self.carve_span_dedicated()?;
             self.dedicated_spans.push(sid);
             // proven bound: sid < spans.len()
             #[allow(clippy::indexing_slicing)]
