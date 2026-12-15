@@ -18,6 +18,9 @@ Gate verdict as of this log: **G0 LOCKED** — evidence partial.
 | v4 (1f6c2c9) | host01 | ST | canary | **canary drift 18.6% / 8.4% → VOID ×2** | VOID — interference measured |
 | v4b (9f67043) | host01 | ST | canary + wait_quiet | quiet-check passed, then **43.06% drift → VOID** | VOID — minute-scale stability does not predict the pair |
 | v4c | host01 | ST | nightly timer 04:00 GMT | scheduled, Persistent=true, canary-gated | pending first trigger (same night) |
+| n1 | host01 | ST | nightly #1 (04:00) | failed fast: git ownership (systemd has no HOME → global gitconfig ignored) | env bug, not noise — fixed by `git -c safe.directory` in script |
+| n1 | workstation | ST+MT | nightly #1 (04:10) | wait_quiet exhausted 20×30s: no quiet window (operator's own agent session was the load) | VOID by design → 3 daily attempts scheduled (06:00/12:00/17:30) |
+| m1 | host01 | ST | manual 05:00, fixed script | quiet windows found before each run; pair drift **7.61%** → VOID | VOID #3 — tenant noise persists at 05:00; ADR decision on tiered hosts at 5 attempts (pre-declared) |
 | v4 | workstation | all | canary | not run: load 8.84 (>1 floor) | pending nightly timer (`g0-ws.timer`, 04:10 local, installed 2026-12-15, ST+MT passes) |
 
 ## Findings (in order of discovery)
@@ -33,10 +36,12 @@ Gate verdict as of this log: **G0 LOCKED** — evidence partial.
 
 ## Pending for G0 PASS
 
-- host01 ST pass: nightly systemd timer `g0-st.timer` (04:00 GMT,
-  Persistent) fires the canary-gated campaign autonomously; a VOID night
-  retries the next night by construction.
-- workstation full campaign at load < 1 (canary-gated).
+- host01 ST: nightly timer (fixed script) accumulates nightly evidence;
+  at 5 VOID nights total → ADR decision: tiered-host evidence
+  (host01 = MT-only, workstation = ST+MT) or rented quiet host.
+- workstation: 3 daily canary-gated attempts (06:00/12:00/17:30).
+- G0 stamps when designated-pass compares pass ±3% behind ≤2% canary
+  drift on both hosts. MT evidence stands (v3).
 
 ## v4b finding (recorded before the nightly attempt)
 
