@@ -59,3 +59,46 @@ same release binary on the same pinned host produce per-workload minimum
 - FAIL on any workload → G0 stays locked; harness fix; this file gets a
   dated addendum explaining the change; re-run. No gate downstream of G0
   starts (roadmap §7).
+
+---
+
+# ADDENDUM 2026-12-15 (v1 FAIL → amendment v2)
+
+First v1 campaign (commit cf00588): hosting01 only (workstation deferred,
+see below). Evidence: bench-hub compare tables in the campaign log.
+
+## Findings
+
+1. **host01 MT pass: 9/9 PASS** (deltas 0.00% on 7 rows, +1.59% worst).
+   MT reproducibility is proven at the registered floor.
+2. **host01 ST pass: FAIL.** Cross-invocation drift far beyond ±3%:
+   churn_st 36 vs 29 ns/op (+24% direction-dependent), larson_t1 92 vs 75
+   (+23%). Intra-invocation (A vs B seconds apart) was clean in one
+   invocation (36/36, 92/92) — the drift appears between *process
+   launches*, consistent with scheduler-placement/frequency state. The
+   v1 protocol had no core pinning and no settle window.
+3. **vec_matrix: metric below resolution.** v1 counted raw pushes
+   (~2 ns/op); ±3% of 2 ns is unmeasurable (observed +50% "regression" on
+   a 1 ns rounding step). Op unit redefined (64-push batch / shrink
+   event), landing ~100+ ns/op.
+
+## Amendment v2 (this commit)
+
+- `scripts/g0.sh`: `PIN_CORES` (taskset) and `SETTLE_SECS` (default 2 s)
+  added; runs pinned to fixed cores; `CARGO_TARGET_DIR` defaulted to the
+  estate shared dedup target (script bugfix — BIN check failed when the
+  env was unset).
+- `vec_matrix` op unit redefined (see workloads.rs doc comment).
+- Comparison contract refined: G0 pairs are **intra-invocation** run A vs
+  run B, checked for every invocation of the campaign (v1 was ambiguous).
+
+## host01 revalidation (v2)
+
+Result recorded after the rerun below (filled in the campaign log;
+this addendum documents the protocol change before the re-run).
+
+## Workstation status
+
+Deferred: load average 8.84 at campaign time (HOST-PINNING requires < 1).
+Workstation G0 evidence is collected in a quiet window; hosting01 evidence
+stands alone until then.

@@ -412,12 +412,16 @@ fn churn_st(ctx: &RunCtx) -> u64 {
 
 /// Grow/shrink matrix: 64 Vecs cycled grow-to-4KiB then shrink-to-64B,
 /// exercising realloc in both directions plus inline growth paths.
+/// Op unit (v2 amendment): one 64-byte push batch or one shrink event —
+/// the v1 raw-push unit measured ~2 ns/op, below the ±3% gate's timing
+/// resolution (PRE-REG-G0 addendum 2026-12-15).
 fn vec_matrix(ctx: &RunCtx) -> u64 {
     const VECS: usize = 64;
     const GROW_TO: usize = 4096;
     const SHRINK_TO: usize = 64;
+    const BATCH: u64 = 64; // pushes per op unit
     let pushes_per_cycle = VECS as u64 * (GROW_TO - SHRINK_TO) as u64;
-    let cycles = (ctx.ops / pushes_per_cycle).max(1);
+    let cycles = (ctx.ops * BATCH / pushes_per_cycle).max(1);
     let mut rng = SplitMix64::new(ctx.seed ^ 0x5EED_0001);
     let mut vs: Vec<Vec<u8>> = (0..VECS).map(|_| Vec::with_capacity(SHRINK_TO)).collect();
     let mut ops: u64 = 0;
@@ -427,15 +431,15 @@ fn vec_matrix(ctx: &RunCtx) -> u64 {
                 #[allow(clippy::cast_possible_truncation)] // u8 payload byte, truncation is the point
                 let b = rng.next_u64() as u8;
                 v.push(b);
-                ops += 1;
             }
         }
         for v in &mut vs {
             v.shrink_to_fit();
             let keep = v.len().min(SHRINK_TO);
             v.truncate(keep);
-            ops += 1;
+            ops += 1; // one shrink event = one op
         }
+        ops += pushes_per_cycle / BATCH; // push batches
     }
     ops
 }
