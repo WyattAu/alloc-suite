@@ -21,6 +21,7 @@ Gate verdict as of this log: **G0 LOCKED** — evidence partial.
 | n1 | host01 | ST | nightly #1 (04:00) | failed fast: git ownership (systemd has no HOME → global gitconfig ignored) | env bug, not noise — fixed by `git -c safe.directory` in script |
 | n1 | workstation | ST+MT | nightly #1 (04:10) | wait_quiet exhausted 20×30s: no quiet window (operator's own agent session was the load) | VOID by design → 3 daily attempts scheduled (06:00/12:00/17:30) |
 | m1 | host01 | ST | manual 05:00, fixed script | quiet windows found before each run; pair drift **7.61%** → VOID | VOID #3 — tenant noise persists at 05:00; ADR decision on tiered hosts at 5 attempts (pre-declared) |
+| n2 | workstation | ST+MT | nightly 06:00 (v4 script) | wait_quiet exhausted: opencode's own miri/kani runs saturated the machine | VOID by design — canary refused to measure through self-induced load; 12:00/17:30 attempts follow |
 | — | both | doctrine | **ADR-0008 ratified**: tiered hosts (workstation = ST-truth ×3/day; host01 = MT + noise-map); PRE-REG v6 gate redefinition | G0 evidence now collects nightly, unblocked |
 | — | both | doctrine | **ADR-0009 ratified**: S1.04 rig before alloc-st; soaks start when subject exists | S1.04 executed same day (kani K1–K5, miri, proptest p1–p3, loom scaffold) |
 | v4 | workstation | all | canary | not run: load 8.84 (>1 floor) | pending nightly timer (`g0-ws.timer`, 04:10 local, installed 2026-12-15, ST+MT passes) |
