@@ -16,6 +16,8 @@ Gate verdict as of this log: **G0 LOCKED** — evidence partial.
 | v3 | host01 | ST | none | sta +4.4–7.4% REGRESS; stb 0.00% | FAIL (bidirectional) |
 | v3b | host01 | ST | 10s settle | sta clean; stb +4/+5/+14% | FAIL — falsifies thermal theory |
 | v4 (1f6c2c9) | host01 | ST | canary | **canary drift 18.6% / 8.4% → VOID ×2** | VOID — interference measured |
+| v4b (9f67043) | host01 | ST | canary + wait_quiet | quiet-check passed, then **43.06% drift → VOID** | VOID — minute-scale stability does not predict the pair |
+| v4c | host01 | ST | nightly timer 04:00 GMT | scheduled, Persistent=true, canary-gated | pending first trigger (same night) |
 | v4 | workstation | all | canary | not run: load 8.84 (>1 floor) | pending quiet window |
 
 ## Findings (in order of discovery)
@@ -31,10 +33,18 @@ Gate verdict as of this log: **G0 LOCKED** — evidence partial.
 
 ## Pending for G0 PASS
 
-- host01 ST pass: quiet-window protocol running detached (v4 + wait_quiet,
-  up to 10 tries × 20 s stability requirement before each run). Log:
-  hosting01:/root/src/alloc-suite/results/g0-v4-st.log
+- host01 ST pass: nightly systemd timer `g0-st.timer` (04:00 GMT,
+  Persistent) fires the canary-gated campaign autonomously; a VOID night
+  retries the next night by construction.
 - workstation full campaign at load < 1 (canary-gated).
+
+## v4b finding (recorded before the nightly attempt)
+
+wait_quiet found a stable window (two consecutive calibrations ≤2%) and
+the pair still VOIDed at 43.06% — minute-scale stability carries no
+information about the next two minutes on a tenant-shared host during
+active hours. Quiet hours are the fix; the timer makes them a property
+of the fleet instead of a memory test for the operator.
 
 ## Numbers worth keeping (glibc, hosting01, pinned, min-of-9, v3)
 
