@@ -35,17 +35,34 @@ and a counted budget; `StaticBase` is 100% safe with an exactly-once
 atomic claim (loom-checked).
 
 - Unit tier: tests/base_static.rs (4), tests/base_mmap.rs (3, unix) — **green**
-- Model tier: K4/K5 + loom claim-exactly-once — see kani log
+- Model tier: K4/K5 + loom claim-exactly-once — **all verified**
 - Miri tier: lib + geometry + base_static under miri — **green**
   (nightly-2026-03-01; base_mmap excluded — kernel calls)
+
+## Kani findings log (harness-level honesty)
+
+- K2's original "composition" claim (`span_base − superpage_base <
+  SPAN_BYTES`) was **mathematically false** — the offset is
+  `idx << SPAN_BITS`, up to 31×64 KiB. Kani found the counterexample on
+  the first run; unit tests (100k sampled addresses) never asserted the
+  wrong bound at a violating address. Corrected to the equality form
+  (`== idx << SPAN_BITS`, bound `< SUPER_BYTES`). Record kept: the
+  model-checking tier caught a harness bug the sampling tier could not.
+- K5 initially panicked on near-`usize::MAX` addresses
+  (`next_multiple_of` overflow in `placement`). Fixed by making
+  `placement` total (`checked_next_multiple_of`, I9) — code improvement,
+  not just harness hygiene.
+- Runtime-formatted assert messages pull core::fmt into the goto
+  program and trip kani-internal sanity checks (alloc-kit documented the
+  same wall): harnesses use static messages only.
 
 ## Verification log
 
 | date | tier | scope | result |
 |---|---|---|---|
-| 2026-12-15 | unit | full suite (15 tests, all features) | green |
+| 2026-12-15 | unit | full suite (all features) | green |
 | 2026-12-15 | wasm | geometry + base_static under wasmtime/wasip1 | green (12 tests) |
 | 2026-12-15 | property | p1/p2/p3, proptest defaults | green |
 | 2026-12-15 | loom | StaticBase claim-exactly-once, 2 threads | green |
 | 2026-12-15 | miri | lib + geometry + base_static | green |
-| 2026-12-15 | kani | K1–K5 | recorded on run |
+| 2026-12-15 | kani | K1–K5, 0.67.0, all-features | **5/5 VERIFICATION SUCCESSFUL** |

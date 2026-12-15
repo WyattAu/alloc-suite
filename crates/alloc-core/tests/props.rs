@@ -3,6 +3,11 @@
 //! These are the safety net for values kani's bounds exclude and the
 //! unit tests don't enumerate.
 
+// Native-only: proptest uses OS threads/rng unavailable on wasm32 (io-lanes);
+// its coverage overlaps kani's bounded-symbolic domain and the exhaustive
+// unit tier.
+#![cfg(not(target_family = "wasm"))]
+
 use proptest::prelude::*;
 
 use alloc_core::class::{class_align, class_for, class_size, pow2_divisor, MAX_SMALL};

@@ -45,7 +45,11 @@ impl MmapBase {
         let Some(t) = start.checked_add(bytes) else {
             return None;
         };
-        let tail_start = t.next_multiple_of(PAGE);
+        // checked: total function (I9) — near-MAX addresses yield None
+        // instead of a panic; reserve()'s error path covers the None
+        let Some(tail_start) = t.checked_next_multiple_of(PAGE) else {
+            return None;
+        };
         let Some(map_end) = r0.checked_add(over_page) else {
             return None;
         };

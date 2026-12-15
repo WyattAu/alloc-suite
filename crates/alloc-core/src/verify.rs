@@ -19,7 +19,14 @@
 //! - unwind: 64 everywhere (class scan is 32 iterations; no heap, no
 //!   string machinery — the alloc-kit parser wall does not apply here)
 //!
-//! Retired/attempted: none yet — this is the initial harness set.
+//! Retired/attempted: K2's original composition claim (`span_base −
+//! superpage_base < SPAN_BYTES`) was mathematically wrong (the offset is
+//! `idx << SPAN_BITS`, up to 31 spans) — kani found the counterexample
+//! on first run; corrected to equality form. K5 initially panicked on
+//! near-MAX addresses (`next_multiple_of` overflow) — `placement` made
+//! total via `checked_next_multiple_of` (I9). Runtime-formatted assert
+//! messages pull core::fmt into the goto program and trip kani-internal
+//! sanity checks (the alloc-kit wall): static messages only here.
 
 #[cfg(kani)]
 mod verify {
@@ -27,7 +34,7 @@ mod verify {
     use crate::base::Region;
     use crate::class::{class_align, class_for, class_size, pow2_divisor, MAX_SMALL};
     use crate::superpage::{
-        is_meta_span, meta_addr, meta_offset, span_base, span_index, superpage_base, META_SPAN,
+        is_meta_span, meta_addr, meta_offset, span_base, span_index, superpage_base, META_SPAN, SPAN_BITS,
         SPANS_PER_SUPER, SPAN_BYTES,
     };
 
@@ -83,9 +90,13 @@ mod verify {
         let b = span_base(a);
         assert!(b <= a, "I4 lower");
         assert!(a - b < SPAN_BYTES, "I4 upper");
-        assert_eq!(superpage_base(a) & (crate::superpage::SUPER_BYTES - 1), 0, "I5");
+        assert!(superpage_base(a) & (crate::superpage::SUPER_BYTES - 1) == 0, "I5");
         // composition: span base is inside the same super-page
-        assert!(b - superpage_base(a) < SPAN_BYTES, "I4 composition");
+        assert!(b - superpage_base(a) < crate::superpage::SUPER_BYTES, "I4 composition bound");
+        assert!(
+            b - superpage_base(a) == span_index(a) << SPAN_BITS,
+            "I4 composition equality"
+        );
     }
 
     /// K3: metadata addressing stays inside the metadata span for any
@@ -97,9 +108,8 @@ mod verify {
         let base = superpage_base(a);
         let ma = meta_addr(a);
         assert!(ma - base + 32 <= SPAN_BYTES, "I6 in-bounds");
-        assert_eq!(
-            is_meta_flag(a),
-            span_index(a) == META_SPAN,
+        assert!(
+            is_meta_flag(a) == (span_index(a) == META_SPAN),
             "meta span is exactly span 0"
         );
         let idx: usize = kani::any();
@@ -114,9 +124,9 @@ mod verify {
         let bytes: u32 = kani::any();
         if let Some(nz) = core::num::NonZeroUsize::new(bytes as usize) {
             if let Some(r) = Region::new(start, nz) {
-                assert_eq!(r.start(), start);
-                assert_eq!(r.bytes(), bytes as usize);
-                assert_eq!(r.end(), start + bytes as usize);
+                assert!(r.start() == start);
+                assert!(r.bytes() == bytes as usize);
+                assert!(r.end() == start + bytes as usize);
                 assert!(r.contains(start));
                 assert!(r.contains(r.end() - 1));
                 assert!(!r.contains(r.end()));
@@ -137,6 +147,10 @@ mod verify {
         let bytes: usize = kani::any();
         kani::assume(bytes >= 1);
         kani::assume(bytes <= over_page);
+        // seam precondition (ADR-0007): the kernel mapping fits the
+        // address space — sys_reserve's mmap result is validated by
+        // Region::new before placement is ever called
+        kani::assume(r0.checked_add(over_page).is_some());
         let a_log: usize = kani::any();
         let align = PAGE << (a_log % 13); // 4Ki..=32Mi, pow2
         kani::assume(align <= 32 * 1024 * 1024);
