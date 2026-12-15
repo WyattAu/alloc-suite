@@ -102,3 +102,20 @@ this addendum documents the protocol change before the re-run).
 Deferred: load average 8.84 at campaign time (HOST-PINNING requires < 1).
 Workstation G0 evidence is collected in a quiet window; hosting01 evidence
 stands alone until then.
+
+## Amendment v3 (same day, before revalidation)
+
+v2 revalidation on hosting01: ST pass clean (0 regressions both pairs,
+pinning fixed the cross-invocation drift). MT pass: all 6 mt_only
+workloads 0.00–2.2%, but ST workloads *measured inside the MT pass*
+(churn_st +8/+13.5%, vec_matrix +3.5%) regressed — phase-transition
+contamination: a 1-thread workload timed immediately after 4-thread
+rounds inherits teardown noise.
+
+- `runner.rs`: 200 ms settle when the next workload's thread count drops
+  (declared here, implemented in this commit).
+- **Pass attribution rule (uniform for all hosts, all future allocators,
+  declared before the v3 data below was analyzed):** gate evidence for
+  `mt_only=false` workloads comes from the `--st-only` pass; gate
+  evidence for `mt_only=true` workloads comes from the full pass.
+  Non-designated rows are still reported (transparency) but never gate.

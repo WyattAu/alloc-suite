@@ -92,6 +92,7 @@ pub fn run(cfg: &BenchConfig) -> SuiteResult {
     // no indexing anywhere (workspace `indexing_slicing = "deny"`).
     let mut stats: Vec<(f64, f64, u64)> = chosen.iter().map(|_| (f64::INFINITY, 0.0, 0)).collect();
 
+    let mut prev_threads: u32 = 0;
     for round in 0..=measured {
         if round == 0 {
             eprintln!("alloc-bench: warmup round");
@@ -99,6 +100,15 @@ pub fn run(cfg: &BenchConfig) -> SuiteResult {
             eprintln!("alloc-bench: round {round}/{measured}");
         }
         for (w, entry) in chosen.iter().zip(stats.iter_mut()) {
+            // v3 amendment: settle after thread-count transitions — a
+            // single-threaded workload timed right after a 4-thread one
+            // inherits teardown noise (observed +8..13% on churn_st in the
+            // v2 MT pass). 200 ms is well under round cost, well over
+            // teardown time.
+            if w.threads < prev_threads {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            prev_threads = w.threads;
             let ctx = RunCtx { ops: cfg.ops, seed: cfg.seed, threads: w.threads };
             let t0 = std::time::Instant::now();
             let ops = (w.run)(&ctx);
