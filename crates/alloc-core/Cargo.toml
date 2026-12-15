@@ -1,6 +1,6 @@
 [package]
 name = "alloc-core"
-description = "Substrate for the alloc-suite: size-class tables, super-page/span geometry, O(1) metadata arithmetic, invariant table. Pure safe integer math — no allocation, no OS calls, no unsafe."
+description = "Substrate for the alloc-suite: size-class tables, super-page/span geometry, O(1) metadata arithmetic, invariant table, base-allocator seam. Math is pure safe integer arithmetic; the only `unsafe` is the audited OS seam (ADR-0007), feature-gated and cfg(unix)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,8 +8,34 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
-[lints]
-workspace = true
+# The workspace denies `unsafe_code`; this crate re-allows it at crate
+# level ONLY so the audited OS seam (ADR-0007, docs/adr/) can exist.
+# lib.rs re-tightens with #![deny(unsafe_code)] and the seam functions
+# carry scoped #[allow(unsafe_code)]. This table MIRRORS the workspace
+# posture (keep in sync with the root Cargo.toml) plus the ADR-0007
+# exception — cargo cannot merge the two tables.
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(kani)'] }
 
-[dependencies]
-# Deliberately empty: pure `core` substrate (no_std).
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+module_name_repetitions = "allow"
+multiple_crate_versions = "allow"
+
+[features]
+default = []
+# Embedded/bare-metal backing from `&'static [Cell<u8>]` — 100% safe.
+base-static = []
+# Unix mmap/munmap backing — the audited seam (ADR-0007). cfg(unix)
+# content only; wasm builds with this feature compile it out.
+base-mmap = []
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", default-features = false }

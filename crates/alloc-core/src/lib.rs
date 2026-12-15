@@ -1,14 +1,17 @@
 //! # alloc-core
 //!
-//! Substrate for the alloc-suite (roadmap S1.03, started under ADR-0000:
+//! Substrate for the alloc-suite (roadmap S1.03, under ADR-0000:
 //! construction during G0 lock is allowed; performance claims are not —
 //! this crate makes none).
 //!
-//! Pure safe integer math over `usize`/`u32`/`u64`: no allocation, no OS
-//! calls, no `unsafe`, no std. Every public function is total (no panics
-//! on any input) — the invariant table (docs/INVARIANTS.md) is the spec,
-//! and each invariant has a model test here plus a kani-ready form for
-//! S1.04.
+//! The math substrate (class, superpage) is pure safe integer arithmetic:
+//! no allocation, no OS calls, no std, total functions only. The OS seam
+//! ([`base::MmapBase`], feature `base-mmap`, cfg(unix)) carries the
+//! suite's only audited `unsafe` — scoped, counted, and justified in
+//! docs/adr/ADR-0007; the crate root denies `unsafe_code` so nothing
+//! outside the budget compiles. The invariant table
+//! (docs/INVARIANTS.md) is the spec: each invariant has a model test
+//! here plus a kani-ready form for S1.04.
 //!
 //! Geometry (ADR-0002 will finalize; these are the provisional constants
 //! every module already derives from, so re-geometry is one-file work):
@@ -20,8 +23,9 @@
 //!   O(1), no global tables, provable bounds (I3–I6).
 
 #![no_std]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
+pub mod base;
 pub mod class;
 pub mod superpage;
 

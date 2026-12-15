@@ -10,7 +10,7 @@ cores at 1.0 (S5.12).
 | crate | status |
 |---|---|
 | alloc-bench | **v1 live** — 9 workloads, min-of-N interleaved runner, calibration canary, bench-hub iai emission |
-| alloc-core | **v0 live** — class table, super-page geometry, meta addressing, invariant table I1–I9; wasm32 both targets (build-only) |
+| alloc-core | **v0 live** — class table, super-page geometry, meta addressing, invariant table I1–I10, base seam (static: safe; mmap: audited per ADR-0007); wasm32 both targets, **tests run under wasmtime** |
 | alloc-st / alloc-mt / alloc-numa / alloc-secure / alloc-c / alloc-arena / alloc-wasm / alloc-prof | planned (roadmap) |
 
 alloc-kit remains the counting/budget layer and the suite's first

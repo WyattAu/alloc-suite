@@ -1,0 +1,137 @@
+//! Unix mmap/munmap backing — the audited OS seam (ADR-0007).
+//!
+//! The `unsafe` budget is exactly two wrapper functions (`sys_reserve`,
+//! `sys_trim`) plus the trait's `unsafe fn release` implementation.
+//! Every block carries its `// SAFETY:` argument. Arithmetic is checked
+//! *before* any call; failure paths escape as `BaseError`, never as
+//! partial state.
+
+use core::num::NonZeroUsize;
+
+use super::{BaseAlloc, BaseError, Region};
+
+/// Zero-initialized, lazily-paged reservations. `Sync` (stateless).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MmapBase;
+
+/// Page size for trim granularity (4 KiB standard; 16 KiB arm64-apple is
+/// out of scope for this backend — cfg(unix)-linux family focus).
+const PAGE: usize = 4096;
+
+/// Max alignment this backend serves via the over-reserve/trim scheme.
+/// Beyond this, callers belong at the huge-page layer (S3.01).
+const MAX_ALIGN_LOG2: u32 = 25; // 32 MiB
+
+impl MmapBase {
+    /// SAFETY-contract-free math: where the live region sits inside the
+    /// kernel mapping. Returns `(start, head_len, tail_start, tail_len)`
+    /// — all four inside `[r0, r0 + over_page)`, trims page-aligned.
+    /// Plain `Option` returns (no `?`) — const fn keeps `?` unstable.
+    #[must_use]
+    const fn placement(
+        r0: usize,
+        over_page: usize,
+        bytes: usize,
+        align: usize,
+    ) -> Option<(usize, usize, usize, usize)> {
+        let Some(start) = r0.checked_next_multiple_of(align) else {
+            return None;
+        };
+        let Some(head) = start.checked_sub(r0) else {
+            return None;
+        };
+        let Some(t) = start.checked_add(bytes) else {
+            return None;
+        };
+        let tail_start = t.next_multiple_of(PAGE);
+        let Some(map_end) = r0.checked_add(over_page) else {
+            return None;
+        };
+        if tail_start > map_end {
+            return None;
+        }
+        let Some(tail_len) = map_end.checked_sub(tail_start) else {
+            return None;
+        };
+        Some((start, head, tail_start, tail_len))
+    }
+
+    /// The audited reservation call. `len` > 0, page-multiple.
+    #[allow(unsafe_code)] // ADR-0007 seam 1/2: mmap(2)
+    fn sys_reserve(len: NonZeroUsize) -> Result<Region, BaseError> {
+        let rc = unsafe {
+            libc::mmap(
+                core::ptr::null_mut(),
+                len.get(),
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        if rc == libc::MAP_FAILED {
+            return Err(BaseError::OutOfMemory);
+        }
+        // SAFETY: `rc` is a valid mapping of exactly `len.get()` bytes per
+        // mmap(2) on success; converting the pointer to its address keeps
+        // provenance documented and deref-free (Region is a handle).
+        let start = rc.addr();
+        // proven bound: kernel returned a live mapping of len bytes
+        Region::new(start, len).ok_or(BaseError::Overflow)
+    }
+
+    /// The audited release call. `head` may be 0 (no-op skipped).
+    #[allow(unsafe_code)] // ADR-0007 seam 2/2: munmap(2)
+    fn sys_trim(base: usize, len: usize) {
+        if len == 0 {
+            return;
+        }
+        // SAFETY: [base, base+len) lies strictly inside the mapping
+        // returned by sys_reserve (placement() computed the head/tail
+        // within the reserved region), and base+len is page-aligned by
+        // construction (PAGE-multiple over-reserve). munmap(2) permits
+        // any page-aligned sub-range of a mapping.
+        let rc = unsafe { libc::munmap(base as *mut core::ffi::c_void, len) };
+        debug_assert_eq!(rc, 0, "munmap of a mapped sub-range must succeed");
+        let _ = rc; // release build: kernel errors here are contract bugs
+    }
+}
+
+impl BaseAlloc for MmapBase {
+    fn reserve(&self, bytes: NonZeroUsize, align_log2: u32) -> Result<Region, BaseError> {
+        if align_log2 > MAX_ALIGN_LOG2 {
+            return Err(BaseError::Unsupported);
+        }
+        let align = 1_usize.checked_shl(align_log2.min(31)).ok_or(BaseError::Overflow)?;
+        let align = align.max(PAGE);
+        // over-reserve: bytes + align headroom guarantees an aligned
+        // start inside the mapping; both trims are page-aligned.
+        let over = bytes.get().checked_add(align).ok_or(BaseError::Overflow)?;
+        let over_page = over.checked_next_multiple_of(PAGE).ok_or(BaseError::Overflow)?;
+        let over_len = NonZeroUsize::new(over_page).ok_or(BaseError::Overflow)?;
+
+        let reserved = Self::sys_reserve(over_len)?;
+        let Some((start, head, tail_start, tail_len)) =
+            Self::placement(reserved.start(), over_page, bytes.get(), align)
+        else {
+            Self::sys_trim(reserved.start(), over_page);
+            return Err(BaseError::Overflow);
+        };
+        Self::sys_trim(reserved.start(), head);
+        Self::sys_trim(tail_start, tail_len);
+        // proven bound: start+bytes ≤ tail_start ≤ reserved.end()
+        Region::new(start, bytes).ok_or(BaseError::Overflow)
+    }
+
+    #[allow(unsafe_code)] // ADR-0007: trait contract, delegates to seam 2/2
+    unsafe fn release(&self, region: Region) {
+        // SAFETY: region came from self.reserve (trait contract), is
+        // live, and is released exactly once. The live mapping extent
+        // after reserve()'s trims is round_up(bytes, PAGE) — exactly
+        // what we unmap; no adjacent reservation is touched.
+        let len = region.bytes().checked_next_multiple_of(PAGE);
+        if let Some(len) = len {
+            Self::sys_trim(region.start(), len);
+        }
+    }
+}

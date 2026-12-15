@@ -17,6 +17,7 @@ bounds; Lean proves totality.
 | I7 | metadata spans are never allocatable | API design (no carve API yet) — enforced when carving lands (S1.09) | — | — | — |
 | I8 | served alignment of class `s` = largest pow2 dividing `s` = `gcd(s, 64Ki)` for slot k at `base+k·s` | identity + carve-time check (S1.09) | tests/geometry.rs::i8 | kani | **first Lean target** |
 | I9 | every function is total (no panic, no unwrap, no slicing) | clippy deny + miri (S1.04) | CI | — | — |
+| I10 | `MmapBase` reservations are zero-filled and lazily paged | kernel contract (`MAP_ANONYMOUS`) + touch test | tests/base_mmap.rs::mmap_reserve_touch_release | n/a (kernel) | n/a |
 
 ## Lean plan (S5.10, pulled forward opportunistically)
 

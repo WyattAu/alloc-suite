@@ -273,5 +273,5 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 
 - DONE: alloc-bench v1 (9 workloads, runner, canary, bench-hub wiring); PRE-REG v5 scope split (suite v1 = 9, suite v2 = S1.02); ADR-0000; alloc-core v0 substrate (classes, super-page geometry, meta addressing, 8-variant invariant table, both wasm targets build-only).
 - Nightly (autonomous): host01 `g0-st.timer` 04:00 GMT; workstation `g0-ws.timer` 04:10 local (ST + MT passes). G0 stamps when ST evidence passes canary on both hosts.
-- Next session: read nightly results → if PASS, stamp G0 in CAMPAIGN-G0 + roadmap §7; alloc-core continues (wasmtime test harness for geometry tests — alloc-kit precedent, `test(wasm)` commit — then mmap seam with audited unsafe + ADR-0007 seam design).
+- Next session: read nightly results → if PASS, stamp G0 in CAMPAIGN-G0 + roadmap §7; alloc-core: kani wrapping of invariant assertions (S1.04 prep), then alloc-st's span carving atop the seam (S1.09 moved up per ADR-0000 while G0 evidence collects).
 - S1.02 remains gated on G0 stamp for its bench-dependent half; counters infra (VmHWM, perf) may proceed as harness work (same ADR-0000 rationale).
