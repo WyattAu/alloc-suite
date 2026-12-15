@@ -1,6 +1,6 @@
 # alloc-suite — 5-year roadmap: replacing the general-purpose allocator ecosystem
 
-Status: DRAFT v2 (2026-12-15) · Parent repo of the allocator suite · alloc-kit adopts the suite at 1.0 (direction reversed per operator decision 2026-12-15)
+Status: FINAL v3 (2026-12-15, post-audit) · Repo: WyattAu/alloc-suite (private, main @ 9e5c072) · alloc-kit adopts the suite at 1.0 (S5.12)
 Cadence: 2-week sprints, 22/year, 110 sprints total. Model: 1 operator + agent fleet; clawdius evolve loops per phase; hosting01 (32t/39G) for long builds/soaks.
 Hardware budget: none (operator decision). All claims bounded by workstation + hosting01; unownable axes ship labelled build-only (§9).
 
@@ -9,13 +9,14 @@ Hardware budget: none (operator decision). All claims bounded by workstation + h
 - "Replace" = meet-or-exceed on a pre-registered suite + equal/better correctness-security posture + adoptable API, evidenced by published raw data.
 - 2024–2026 evidence: per-axis surpassing is real (Exgen +1.03× mimalloc ST geomean; NUMAlloc +15.7% NUMA; rimalloc beats mimalloc 3.3.2 on its own suite — self-reported; sefer-alloc parity at T≥2). No one wins everything; neither do we.
 - Every phase ends in a promotion gate. Fail = recorded ADR pivot, not schedule slip (§7).
-- Rigor is the product: the methodology in §11 is already proven in-house at micro-scale by omni-heap (deterministic allocator, model tests, Lean layout theorems). alloc-suite scales that pattern up.
+- Rigor is the product: the methodology in §11 is already proven in-house at micro-scale by omni-heap (deterministic allocator, model tests, Lean layout theorems at `os-core/proofs/Proofs.lean`). alloc-suite scales that pattern up.
+- Audit 2026-12-15 (final): all dogfood paths verified in-tree; two corrections applied (rust-kit ref → engineering-standards `CI-CORE.md`, which is the canon actually present; omni-heap proofs path → workspace root, not crate dir); lol_alloc MT capability upgraded from inference to verified (docs.rs 0.4.1: only thread-safe form is `LockedAllocator`, a global spinlock).
 
 ## 1. Crate map and dogfood substrate
 
 | Crate | Replaces | Dogfooded from the estate (verified 2026-12-15) |
 |---|---|---|
-| `alloc-core` | substrate for talc/rlsf/linked-list-allocator/good_memory_allocator/embedded-alloc/slab_allocator_rs | omni-heap invariant-table discipline (each invariant = model test, Lean theorem where cheap); ds-kit loom mandate |
+| `alloc-core` | substrate for talc/rlsf/linked-list-allocator/good_memory_allocator/embedded-alloc/slab_allocator_rs | omni-heap invariant-table discipline (each invariant = model test, Lean theorem where cheap — theorems live at `os-core/proofs/Proofs.lean`, workspace-root pattern we mirror); os-core repo shape (REQUIREMENTS/THREAT-MODEL/proofs/fuzz/spikes) as scaffold model; ds-kit loom mandate |
 | `alloc-bench` | ad-hoc "my benchmark" methodology | **bench-kit** (deterministic fixtures), **bench-hub** (estate.data result store + noise-floor regression gate, nonzero exit), **conformance-kit** (independent-reference differential pattern) |
 | `alloc-st` | dlmalloc(-rs), smalloc, ST-Exgen claims | omni-heap determinism doctrine (same op sequence = same addresses); trade-tester replay as consumer |
 | `alloc-mt` | mimalloc(-rs), jemalloc(tikv-jemallocator), tcmalloc(-rs), snmalloc(-rs), rpmalloc(-rs), ferroc, sefer-alloc, rimalloc, rsmalloc, rsbmalloc, rulloc | ds-kit lock-free loom models; **chaos-kit** seeded CPU-starvation/latency schedules |
@@ -41,7 +42,7 @@ Support: clawdius-core `datafmt` (save/load, kind-validated envelopes) for all p
 | 1.04 | Correctness rig: miri + loom + kani (estate posture already cfg-gates kani) in CI; **conformance-kit differential fixtures** with glibc/mimalloc as independent references | 10k fuzz cases clean; differential fixtures pass |
 | 1.05 | alloc-kit counters compose (M-5/M-6 budgets) over alloc-core | alloc-kit tests green atop core |
 | 1.06 | Baseline corpus: glibc, mimalloc 3.x, jemalloc 5.3, snmalloc, rpmalloc, tcmalloc, dlmalloc-rs, talc, lol_alloc, sefer-alloc, rimalloc, smmalloc — all hosts/suites → bench-hub records, raw data published | deltas vs authors' claims noted |
-| 1.07 | CI: tier-A gates (rust-kit workflow consumption), penthera scan, nightly job for unstable-feature experiments | CI-CORE contract green |
+| 1.07 | CI: tier-A gates per engineering-standards `CI-CORE.md` (the canon actually in-tree, incl. ci-audit-exceptions), penthera scan, nightly job for unstable-feature experiments | CI-CORE contract green |
 | 1.08 | Buffer + alloc-bench v1 | **G0: reproducible ±3% (bench-hub noise floor); baselines irreplaceable** |
 
 ### Phase 1: `alloc-st` (S1.09–S1.16)
@@ -108,7 +109,7 @@ Y2 remainder (S2.15–S2.22): contingency, trade-tester replay soak, ADR-0003 (r
 |---|---|---|
 | 3.09 | wasm32-unknown-unknown + wasip1 builds; Memory.grow strategy vs lol_alloc | ST wasm ≥1.3× lol_alloc |
 | 3.10 | MT-wasm: threads-proposal sharding, wait-free remote-free adaptation | functional MT (first mover) |
-| 3.11 | wasmtime + browser (V8) bench harness (alloc-kit wasmtime CI precedent) | MT-wasm ≥ talc-spinlock at T=4 wasm |
+| 3.11 | wasmtime + browser (V8) bench harness (alloc-kit wasmtime CI precedent) | MT-wasm ≥ talc-spinlock **and** lol_alloc `LockedAllocator` (its only MT form — verified) at T=4 wasm |
 | 3.12 | wasip2 probe; no_std static base (ferroc base-static analog) | embedded demo on qemu |
 | 3.13 | alloc-wasm v0.5 | **G3b: ST ≥1.3× lol_alloc; MT functional** |
 | 3.14–3.16 | contingency: browser CI matrix, .wasm size audit (<20 KiB delta goal), docs |
@@ -204,7 +205,7 @@ Every pivot: ADR + plan-ledger entry (task | status | evidence | next).
 | sefer-alloc / rimalloc / rsmalloc / rsbmalloc / rulloc | alloc-st/alloc-mt | ≥ each on their own suite (replication) |
 | talc / rlsf / linked-list-allocator / good_memory_allocator / embedded-alloc / slab_allocator_rs | alloc-core + static base | footprint ≤ +10%, O(1) proofs, embedded bench |
 | bumpalo / typed-arena / blink-alloc | alloc-arena | G2b + drop fuzz |
-| lol_alloc | alloc-wasm | G3b ST ≥1.3× |
+| lol_alloc | alloc-wasm | G3b ST ≥1.3× (their FreeListAllocator is O(free-list-len), non-thread-safe; MT is LockedAllocator spinlock) |
 | stats_alloc / peak_alloc / alloc-metrics / mod-alloc | alloc-kit + alloc-prof | superset counters, budget gates |
 
 ## 9. Claim bounds (hardware-free — no rentals)
@@ -244,3 +245,32 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 10. **Security evidence** — hardening claims gated by an exploit-primitive corpus (GrapheneOS-style), not by feature lists; unsafe-surface budget report per release; gitleaks/trivy/penthera per RC; structured audit before 1.0.
 
 **What is provable vs tested — stated per claim**: layout arithmetic, class exhaustiveness, metadata O(1), no-double-add, bump bounds → Lean (total). Interleaving safety → loom (exhaustive within model). Policy properties → TLA+ (model-checked). Throughput/RSS/TLB → measured, pre-registered, noise-floored. Everything else is labelled a test result, not a proof.
+
+## 12. Decision log, ADR register, next actions
+
+### Decided (operator, 2026-12-15)
+
+| Decision | Outcome |
+|---|---|
+| Home | spin-out to alloc-suite (done; alloc-kit/docs draft removed; repo private, pushed) |
+| Hardware budget | none — §9 claim bounds apply, no rentals, build-only labels |
+| Adoption direction | alloc-kit adopts suite cores at S5.12; until then the suite consumes alloc-kit counters (S1.05) as first dependent |
+| 64-thread snmalloc claim | dropped from matrix (no 64c hardware) |
+
+### ADR register (open, in sprint order)
+
+| ADR | Question | Decided in |
+|---|---|---|
+| ADR-0001 | alloc-arena vs ds-kit seeded arenas: wrapper, deferral, or absorption | Y1 contingency window (S1.17–S1.22) |
+| ADR-0002 | size-class table geometry | S1.09 |
+| ADR-0003 | remote-free design: owner-queue vs message-queue | S2.03, by head-to-head data |
+| ADR-0004 | decommit policy + hysteresis constants | S3.03 |
+| ADR-0005 | hugepage span scheme | S3.01 |
+| ADR-0006 | hardening policy-stack shape | S4.01 |
+
+### Next actions (S1.01 prerequisites)
+
+- Workspace `Cargo.toml`: tier-A lint posture mirroring alloc-kit (`unsafe_code = "deny"` at workspace root — seam exceptions arrive per-crate with ADR justification; `check-cfg` for `loom`/`kani`; estate baselines for edition/rust-version).
+- `crates/` scaffold from the copier template family (os-core demonstrates the verified shape).
+- alloc-bench first commit: workload table (mimalloc-bench ports + Rust-specific set) + bench-hub record writer.
+- Gate order is fixed: nothing downstream of G0 starts before the noise floor is proven <±3% on two hosts.
