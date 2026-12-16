@@ -31,6 +31,9 @@ extern crate alloc;
 
 mod raw;
 
+#[cfg(kani)]
+mod verify;
+
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 use core::ptr::{self, NonNull};
