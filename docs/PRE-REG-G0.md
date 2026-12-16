@@ -139,6 +139,13 @@ operator discipline, not an enforced gate.
 - v4 revalidation of hosting01 ST recorded in the campaign log after
   this commit.
 
+## Amendment v7 (2026-12-16)
+
+Workstation MT pair (canary 0.68%, valid machine) still swung T=4 rows
++38.5%/+25%/+4% between runs. Decision: workstation MT evidence is
+admissible for T ≤ 2 only; T = 4+ MT gates on hosting01 (measured
+0.00–2.2% there across five campaigns). ST tiers unchanged (ADR-0008).
+
 ## Amendment v6 (2026-12-15 — ADR-0008 tiered hosts, ratified)
 
 Measured basis: 3 canary VOIDs on hosting01 ST (18.6% / 43.06% / 7.61%
