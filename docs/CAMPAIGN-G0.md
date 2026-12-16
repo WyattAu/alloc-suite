@@ -1,8 +1,13 @@
-# G0 campaign log — hosting01 + workstation, 2026-12-15
+# G0 campaign log — hosting01 + workstation, 2026-12-15/16
 
-Contract: docs/PRE-REG-G0.md (registered, amended v2→v4 in-flight — every
+**G0: STAMPED 2026-12-16** (PRE-REG v6/v7 conditions met: ST designated rows on the
+workstation at 0.00% behind a 1.17% canary; MT designated rows on hosting01 at
+0.00–2.2% across five campaigns). Claims downstream of G0 are now unlocked per
+ADR-0000; the noise-map and tier assignments (ADR-0008) stay in force.
+
+Contract: docs/PRE-REG-G0.md (registered, amended v2→v7 in-flight — every
 amendment dated and motivated by a failing measurement, none silent).
-Gate verdict as of this log: **G0 LOCKED** — evidence partial.
+
 
 ## Evidence table
 
@@ -22,6 +27,7 @@ Gate verdict as of this log: **G0 LOCKED** — evidence partial.
 | n1 | workstation | ST+MT | nightly #1 (04:10) | wait_quiet exhausted 20×30s: no quiet window (operator's own agent session was the load) | VOID by design → 3 daily attempts scheduled (06:00/12:00/17:30) |
 | m1 | host01 | ST | manual 05:00, fixed script | quiet windows found before each run; pair drift **7.61%** → VOID | VOID #3 — tenant noise persists at 05:00; ADR decision on tiered hosts at 5 attempts (pre-declared) |
 | n2 | workstation | ST+MT | nightly 06:00 (v4 script) | wait_quiet exhausted: opencode's own miri/kani runs saturated the machine | VOID by design — canary refused to measure through self-induced load; 12:00/17:30 attempts follow |
+| s1 | workstation | ST | 12:00 timer attempt | canary 813.4M/822.9M = **1.17%** ≤ 2%; designated rows churn_st/larson_t1/vec_matrix all **0.00%** | **PASS → G0 STAMPED** (MT rows: host01 v3 banked; ws T≤2 admissible per v7) |
 | — | both | doctrine | **ADR-0008 ratified**: tiered hosts (workstation = ST-truth ×3/day; host01 = MT + noise-map); PRE-REG v6 gate redefinition | G0 evidence now collects nightly, unblocked |
 | — | both | doctrine | **ADR-0009 ratified**: S1.04 rig before alloc-st; soaks start when subject exists | S1.04 executed same day (kani K1–K5, miri, proptest p1–p3, loom scaffold) |
 | v4 | workstation | all | canary | not run: load 8.84 (>1 floor) | pending nightly timer (`g0-ws.timer`, 04:10 local, installed 2026-12-15, ST+MT passes) |

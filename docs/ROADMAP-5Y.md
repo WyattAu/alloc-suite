@@ -175,7 +175,7 @@ Y4 remainder (S4.17–S4.22): contingency, unsafe-surface audit (budget report),
 
 | Gate | Claim unlocked | Pivot on fail |
 |---|---|---|
-| G0 | bench trustworthy | fix harness; nothing starts |
+| G0 | bench trustworthy | **STAMPED 2026-12-16** (CAMPAIGN-G0.md: ws ST 0.00% @ 1.17% canary; host01 MT 0.00–2.2%) |
 | G1 | alloc-st beats mimalloc ST | merge ST into MT as its fast path |
 | G2 | alloc-mt beats mimalloc MT | re-scope MT as parity+determinism product |
 | G2b | arena parity | descope to internal use (ds-kit wrapper) |

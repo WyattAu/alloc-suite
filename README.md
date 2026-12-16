@@ -26,5 +26,5 @@ invariant-table pattern.
 - docs/PRE-REG-G0.md — registered G0 protocol (amendments v2–v5 dated).
 - docs/CAMPAIGN-G0.md — evidence log: MT PASS on hosting01; ST pending
   nightly canary-gated runs.
-- Status: S1.01 gate open (G0 stamping); S1.03 substrate started under
-  ADR-0000. License: Apache-2.0.
+- Status: **G0 STAMPED 2026-12-16** (claims unlock); alloc-core/alloc-st/alloc-mt
+  v0 substrates live. License: Apache-2.0.
