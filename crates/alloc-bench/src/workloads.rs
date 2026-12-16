@@ -131,22 +131,22 @@ pub const SUITE: &[Workload] = &[
         name: "malloc_large",
         threads: 1,
         mt_only: false,
-        status: Status::Todo("large-object churn 4..64 MiB, THP-sensitive"),
-        run: unused_todo,
+        status: Status::Ready,
+        run: malloc_large,
     },
     Workload {
         name: "sh6bench",
         threads: 1,
         mt_only: false,
-        status: Status::Todo("port of sh6bench linked-list microbench"),
-        run: unused_todo,
+        status: Status::Ready,
+        run: sh6bench,
     },
     Workload {
         name: "sh8bench",
-        threads: 1,
-        mt_only: false,
-        status: Status::Todo("port of sh8bench (MT-linked variant)"),
-        run: unused_todo,
+        threads: 4,
+        mt_only: true,
+        status: Status::Ready,
+        run: sh8bench,
     },
     Workload {
         name: "cache_thrash",
@@ -159,8 +159,8 @@ pub const SUITE: &[Workload] = &[
         name: "thread_churn",
         threads: 4,
         mt_only: true,
-        status: Status::Todo("spawn/teardown storm — heap-pool death handling"),
-        run: unused_todo,
+        status: Status::Ready,
+        run: thread_churn,
     },
     Workload {
         name: "serde_churn",
@@ -442,6 +442,103 @@ fn vec_matrix(ctx: &RunCtx) -> u64 {
         ops += pushes_per_cycle / BATCH; // push batches
     }
     ops
+}
+
+/// Large-object churn: a rotating pool of 4..64 MiB blocks, alloc one,
+/// free the oldest (bounded live set so RSS stays sane on any host).
+fn malloc_large(ctx: &RunCtx) -> u64 {
+    const MIN_SHIFT: u32 = 22; // 4 MiB
+    const MAX_SHIFT: u32 = 26; // 64 MiB
+    const LIVE: usize = 4; // bounded pool: ≤ 256 MiB resident worst case
+    let mut rng = SplitMix64::new(ctx.seed ^ 0x1A26_E001);
+    let mut pool: Vec<Option<Msg>> = (0..LIVE).map(|_| None).collect();
+    let mut ops: u64 = 0;
+    for i in 0..ctx.ops {
+        #[allow(clippy::cast_possible_truncation)] // LIVE = 4
+        let slot = (i as usize) % LIVE;
+        if let Some(old) = pool.get_mut(slot).and_then(Option::take) {
+            drop(old);
+            ops += 1;
+        }
+        #[allow(clippy::cast_possible_truncation)] // 0..=4
+        let shift = MIN_SHIFT + (rng.below(u64::from(MAX_SHIFT - MIN_SHIFT + 1)) as u32);
+        let size = 1usize << shift;
+        if let Some(cell) = pool.get_mut(slot) {
+            *cell = Some(vec![0u8; size].into_boxed_slice());
+            ops += 1;
+        }
+    }
+    ops
+}
+
+/// Classic sh6-style linked-list stress: N nodes, repeated
+/// free-half/realloc rounds with growing node sizes.
+fn sh6_rounds(rng: &mut SplitMix64, base_nodes: usize, rounds: u64) -> u64 {
+    let mut ops: u64 = 0;
+    let mut nodes: Vec<Box<[u8]>> = Vec::with_capacity(base_nodes);
+    let mut size = 16usize;
+    for _ in 0..rounds {
+        while nodes.len() < base_nodes {
+            nodes.push(vec![0u8; size].into_boxed_slice());
+            ops += 1;
+        }
+        // free half, deterministically chosen
+        let half = nodes.len() / 2;
+        for _ in 0..half {
+            #[allow(clippy::cast_possible_truncation)] // bounded by len
+            let idx = rng.below(nodes.len() as u64) as usize;
+            drop(nodes.swap_remove(idx));
+            ops += 1;
+        }
+        size = (size * 2).min(4096);
+    }
+    ops
+}
+
+fn sh6bench(ctx: &RunCtx) -> u64 {
+    let mut rng = SplitMix64::new(ctx.seed ^ 0x5_116);
+    sh6_rounds(&mut rng, 1024, ctx.ops / 1024)
+}
+
+fn sh8bench(ctx: &RunCtx) -> u64 {
+    mt_driver(ctx.threads, ctx, |rx, _peers, ctx, tid| {
+        let mut rng = SplitMix64::new(ctx.seed ^ u64::from(tid).wrapping_mul(GOLDEN));
+        let mut ops = sh6_rounds(&mut rng, 256, ctx.ops / (256 * u64::from(ctx.threads.max(1))));
+        drain_inbox(rx, &mut ops);
+        ops
+    })
+}
+
+/// Thread churn: spawn/join short-lived workers that allocate and free,
+/// stressing heap registration/teardown paths.
+fn thread_churn(ctx: &RunCtx) -> u64 {
+    let mut total: u64 = 0;
+    let waves = ctx.ops / (64 * u64::from(ctx.threads.max(1)));
+    for wave in 0..waves {
+        let mut handles = Vec::new();
+        for tid in 0..ctx.threads {
+            let seed = ctx.seed ^ wave.wrapping_mul(GOLDEN) ^ u64::from(tid);
+            handles.push(std::thread::spawn(move || {
+                let mut rng = SplitMix64::new(seed);
+                let mut ops: u64 = 0;
+                let mut live: Vec<Msg> = Vec::new();
+                for _ in 0..64 {
+                    #[allow(clippy::cast_possible_truncation)] // < 240
+                    live.push(vec![0u8; 16 + rng.below(240) as usize].into_boxed_slice());
+                    ops += 1;
+                    if live.len() > 32 {
+                        drop(live.pop());
+                        ops += 1;
+                    }
+                }
+                ops
+            }));
+        }
+        for h in handles {
+            total = total.saturating_add(h.join().unwrap_or(0));
+        }
+    }
+    total
 }
 
 #[cfg(test)]
