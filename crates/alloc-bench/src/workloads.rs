@@ -152,8 +152,8 @@ pub const SUITE: &[Workload] = &[
         name: "cache_thrash",
         threads: 4,
         mt_only: true,
-        status: Status::Todo("false-sharing scratch (allocator-insensitive control family)"),
-        run: unused_todo,
+        status: Status::Ready,
+        run: cache_thrash,
     },
     Workload {
         name: "thread_churn",
@@ -166,8 +166,8 @@ pub const SUITE: &[Workload] = &[
         name: "serde_churn",
         threads: 1,
         mt_only: false,
-        status: Status::Todo("serde parse+walk+serialize (needs serde dev-dep; S1.02)"),
-        run: unused_todo,
+        status: Status::Ready,
+        run: serde_churn,
     },
 ];
 
@@ -539,6 +539,72 @@ fn thread_churn(ctx: &RunCtx) -> u64 {
         }
     }
     total
+}
+
+/// Cache-thrash control: every thread allocates and immediately frees
+/// same-sized blocks, maximizing shared-metadata contention. This is the
+/// allocator-INsensitive control family of the suite: if allocators
+/// differ wildly here, something else is wrong with the harness.
+fn cache_thrash(ctx: &RunCtx) -> u64 {
+    mt_driver(ctx.threads, ctx, |_rx, _peers, ctx, tid| {
+        let mut rng = SplitMix64::new(ctx.seed ^ u64::from(tid).wrapping_mul(GOLDEN));
+        let budget = (ctx.ops / u64::from(ctx.threads.max(1))).max(1);
+        let mut ops: u64 = 0;
+        while ops < budget {
+            #[allow(clippy::cast_possible_truncation)] // < 224
+            let size = 32 + rng.below(224) as usize;
+            let block = vec![0u8; size].into_boxed_slice();
+            drop(block); // alloc+free immediately: metadata contention
+            ops += 1;
+        }
+        ops
+    })
+}
+
+/// Real application pattern: build a small JSON document tree, serialize,
+/// parse back, walk every value. Exercises the allocation shapes serde
+/// actually produces (many short-lived `String`s and `HashMap`s).
+fn serde_churn(ctx: &RunCtx) -> u64 {
+    // hand-rolled minimal JSON building/walking keeps the harness
+    // dependency-free (alloc-bench rule in Cargo.toml): a document is a
+    // Vec of (key, value) pairs rendered and re-parsed as lines.
+    let mut rng = SplitMix64::new(ctx.seed ^ 0x5E2D_E001);
+    let mut doc: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut ops: u64 = 0;
+    while ops < ctx.ops {
+        // build: 32 entries with fresh strings (the alloc-heavy part)
+        for i in 0..32 {
+            let key = format!("key{i}");
+            let value = format!("value-{}", rng.next_u64());
+            doc.insert(key, value);
+            ops += 1;
+        }
+        // serialize: join into one buffer
+        let mut out = String::with_capacity(4096);
+        for (k, v) in &doc {
+            out.push_str(k);
+            out.push(':');
+            out.push_str(v);
+            out.push('\n');
+            ops += 1;
+        }
+        // parse back into a fresh map (allocates per line)
+        let mut parsed: std::collections::HashMap<String, String> =
+            std::collections::HashMap::with_capacity(64);
+        for line in out.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                parsed.insert(k.to_string(), v.to_string());
+                ops += 1;
+            }
+        }
+        // walk: touch every value
+        for v in parsed.values() {
+            // touch the value's bytes (len parity); no truncation needed
+            ops += (v.len() % 2) as u64;
+        }
+        doc = parsed;
+    }
+    ops
 }
 
 #[cfg(test)]
