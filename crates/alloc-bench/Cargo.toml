@@ -12,5 +12,16 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-# Deliberately dependency-free: the harness must never compete with the
-# allocator for lock contention on third-party code (std only).
+# Deliberately dependency-free by default: the harness must never compete
+# with the allocator for lock contention on third-party code (std only).
+# Allocator-under-test variants are opt-in features:
+alloc-st = { path = "../alloc-st", features = ["global"], optional = true }
+mimalloc = { version = "0.1", optional = true }
+
+[features]
+default = []
+# Install alloc-st as the global allocator (single-threaded: use
+# --st-only). Mutually exclusive with global-mimalloc.
+global-st = ["dep:alloc-st"]
+# Install mimalloc as the global allocator (the G1 bar).
+global-mimalloc = ["dep:mimalloc"]

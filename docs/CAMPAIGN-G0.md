@@ -60,6 +60,24 @@ information about the next two minutes on a tenant-shared host during
 active hours. Quiet hours are the fix; the timer makes them a property
 of the fleet instead of a memory test for the operator.
 
+## S1.06 first allocator-vs-allocator campaign (2026-12-16)
+
+Through the now-certified harness, ST-only, pinned 2-5, 3 interleaved
+rounds, min-of-5 per round:
+
+| workload | glibc ns/op | mimalloc ns/op |
+|---|---|---|
+| churn_st | 19 | 30 |
+| larson_t1 | 37 | 32 |
+| serde_churn | 89 | 67 |
+| sh6bench | 103 | 90 |
+| vec_matrix | 85 | 85 |
+
+alloc-st as global allocator: **SEGFAULT** — metadata self-allocation
+re-entrancy (ADR-0012: StAlloc's bookkeeping Vecs allocate through the
+global allocator, i.e. through itself, and a Vec grow mid-mutation
+corrupts state). No alloc-st numbers are claimed until MetaVec lands.
+
 ## Numbers worth keeping (glibc, hosting01, pinned, min-of-9, v3)
 
 | Workload | ns/op |

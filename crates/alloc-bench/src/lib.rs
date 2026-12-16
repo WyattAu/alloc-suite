@@ -28,5 +28,8 @@ pub mod rng;
 pub mod runner;
 pub mod workloads;
 
+#[cfg(any(feature = "global-st", feature = "global-mimalloc"))]
+mod global;
+
 pub use runner::{SuiteResult, WorkloadResult};
 pub use workloads::{Status, Workload, SUITE};
