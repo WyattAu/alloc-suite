@@ -14,8 +14,10 @@ use alloc_core::base::StaticBase;
 use alloc_st::StAlloc;
 
 /// 2 MiB-aligned, zeroed, leaked-for-'static backing (fresh per call).
+/// 4 MiB: one 2 MiB super-page plus metadata room (the 2 MiB
+/// single-chunk embedded config is S3.12's problem, not the engine's).
 fn aligned_backing() -> &'static [AtomicU8] {
-    let layout = std::alloc::Layout::from_size_align(2 * 1024 * 1024, 2 * 1024 * 1024)
+    let layout = std::alloc::Layout::from_size_align(4 * 1024 * 1024, 4 * 1024 * 1024)
         .expect("valid Layout");
     // SAFETY: nonzero size; alloc_zeroed returns a valid zeroed block or
     // null (asserted); the block is deliberately leaked for 'static and
@@ -24,7 +26,7 @@ fn aligned_backing() -> &'static [AtomicU8] {
     assert!(!p.is_null(), "backing allocation");
     // SAFETY: p is a live allocation of exactly this size/align, zeroed;
     // AtomicU8 has the layout of u8 and any bit pattern is valid.
-    unsafe { std::slice::from_raw_parts(p.cast::<AtomicU8>(), 2 * 1024 * 1024) }
+    unsafe { std::slice::from_raw_parts(p.cast::<AtomicU8>(), 4 * 1024 * 1024) }
 }
 
 fn heap() -> StAlloc<StaticBase> {

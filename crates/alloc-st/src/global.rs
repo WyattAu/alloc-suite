@@ -24,6 +24,20 @@ extern crate std;
 /// Process-global single-threaded allocator over `MmapBase`.
 pub struct GlobalStAlloc;
 
+impl GlobalStAlloc {
+    /// Heap diagnostics `(superpages, span registry entries)`.
+    ///
+    /// # Safety
+    /// Single-threaded contract (see type docs): must not race with
+    /// allocation.
+    #[allow(unsafe_code)] // reads the heap under the documented contract
+    pub unsafe fn stats() -> (usize, usize) {
+        // SAFETY: single-threaded contract; no concurrent access exists.
+        let heap = unsafe { &*HEAP.0.get() };
+        (heap.superpage_count(), heap.span_count())
+    }
+}
+
 /// Heap-by-design: the allocator lives for the process lifetime. The
 /// wrapper exists solely to carry the Sync contract.
 struct GlobalHeap(UnsafeCell<StAlloc<MmapBase>>);

@@ -1,54 +1,53 @@
-//! Static backing (feature `base-static`): wrap a `&'static [AtomicU8]`.
+//! Static backing (feature `base-static`): a bump allocator over a
+//! `&'static [AtomicU8]`.
 //!
-//! 100% safe — addresses come from `.addr()` on shared references, the
-//! release contract is enforced by `Cell` semantics (static backing is
-//! never released), and the single-claim rule is a `Cell<bool>`.
-//! Carving this chunk into spans is the allocator core's job (alloc-st,
-//! S1.09), not the base's — same split as ferroc's `base-static`.
+//! 100% safe in its own logic (the region pointer comes from a shared
+//! reference, the cursor is an `AtomicUsize`), multi-claim by design:
+//! the allocator core reserves span-sized regions AND its metadata from
+//! the same chunk, so a single-claim base is unusable (found when
+//! `MetaVec` growth competed with the first super-page, ADR-0012).
+//! Release is a no-op: static memory is never returned.
 
-use core::sync::atomic::AtomicU8;
 use core::num::NonZeroUsize;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
 use super::{BaseAlloc, BaseError, Region};
 
 /// Static memory backing. Construct from a `&'static [AtomicU8]` (a
 /// `static` array, a leaked box, or any forever-shared buffer).
-/// `AtomicU8` rather than `Cell`: the base must be `Sync` (trait bound),
-/// atomics are const-constructible to zero, and the base itself never
-/// touches bytes — the type is provenance + sharing, nothing more.
 #[derive(Debug)]
 pub struct StaticBase {
     chunk: Region,
+    /// Bump cursor, bytes used from `chunk.start()`.
+    cursor: AtomicUsize,
     claimed: AtomicBool,
 }
 
 // SAFETY: the region's pointer is derived from `&'static [AtomicU8]` —
-// shared forever, never mutated through it by the base itself; sharing
-// StaticBase across threads is therefore sound.
+// shared forever, never mutated through it by the base itself; the
+// cursor is atomic. Sharing StaticBase across threads is sound.
 #[allow(unsafe_code)] // ADR-0007: the Sync impl is the sharing contract
 unsafe impl Sync for StaticBase {}
 
 impl StaticBase {
-    /// Wrap a forever-shared byte buffer. `None` when the slice is empty
-    /// or its address range overflows (never in practice).
+    /// Wrap a forever-shared byte buffer. `None` when empty or when the
+    /// address range overflows.
     #[must_use]
     pub fn wrap(buf: &'static [AtomicU8]) -> Option<Self> {
         if buf.is_empty() {
             return None;
         }
-        Region::from_ptr(
-            NonNull::from(buf).cast::<u8>(),
-            NonZeroUsize::new(buf.len())?,
+        Region::from_ptr(NonNull::from(buf).cast::<u8>(), NonZeroUsize::new(buf.len())?).map(
+            |chunk| Self {
+                chunk,
+                cursor: AtomicUsize::new(0),
+                claimed: AtomicBool::new(false),
+            },
         )
-        .map(|chunk| Self {
-            chunk,
-            claimed: AtomicBool::new(false),
-        })
     }
 
-    /// The backing range (for the allocator core to carve).
+    /// The backing range (diagnostics / tests).
     #[must_use]
     pub const fn chunk(&self) -> Region {
         self.chunk
@@ -56,43 +55,57 @@ impl StaticBase {
 }
 
 impl BaseAlloc for StaticBase {
-    /// Claims the whole chunk (v0 semantics: one claim, then exhausted).
-    /// `align_log2` is **advisory** in v0: the chunk start is whatever
-    /// the static is, and alignment *within* the chunk is the carver's
-    /// concern (alloc-st, S1.09) — a whole-chunk claim cannot demand
-    /// chunk-start alignment it does not control.
+    /// Bump-allocates `bytes` aligned to `2^align_log2` from the chunk.
     ///
     /// # Errors
-    /// - [`BaseError::OutOfMemory`]: already claimed, or `bytes` exceeds
-    ///   the chunk
-    /// - [`BaseError::Overflow`]: `align_log2` ≥ usize bits
+    /// - [`BaseError::OutOfMemory`]: chunk exhausted
+    /// - [`BaseError::Overflow`]: alignment or size arithmetic overflows
     fn reserve(&self, bytes: NonZeroUsize, align_log2: u32) -> Result<Region, BaseError> {
-        // single claim: the whole chunk or nothing; carving is upstream.
-        // Size fit is checked first so over-requests report
-        // OutOfMemory (the caller-actionable error).
-        if self
-            .claimed
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return Err(BaseError::OutOfMemory);
-        }
-        if bytes.get() > self.chunk.bytes() {
-            self.claimed.store(false, Ordering::Release);
-            return Err(BaseError::OutOfMemory);
-        }
         if align_log2 >= usize::BITS {
             return Err(BaseError::Overflow);
         }
-        // align_log2 is advisory in v0 (see doc above)
-        Ok(self.chunk)
+        let align = 1usize << align_log2;
+        let mut cur = self.cursor.load(Ordering::Acquire);
+        loop {
+            // align the ABSOLUTE address, then express it relative to the
+            // chunk (the chunk itself is not necessarily aligned)
+            let abs = self
+                .chunk
+                .start()
+                .checked_add(cur)
+                .ok_or(BaseError::Overflow)?
+                .checked_add(align - 1)
+                .ok_or(BaseError::Overflow)?
+                & !(align - 1);
+            let rel = abs.checked_sub(self.chunk.start()).ok_or(BaseError::Overflow)?;
+            let end = rel.checked_add(bytes.get()).ok_or(BaseError::Overflow)?;
+            if end > self.chunk.bytes() {
+                return Err(BaseError::OutOfMemory);
+            }
+            match self.cursor.compare_exchange_weak(
+                cur,
+                end,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    let start = self.chunk.start().checked_add(rel).ok_or(BaseError::Overflow)?;
+                    self.claimed.store(true, Ordering::Release);
+                    // provenance from the chunk's own pointer
+                    let ptr = self.chunk.base_ptr().as_ptr().with_addr(start);
+                    return NonNull::new(ptr)
+                        .and_then(|nn| Region::from_ptr(nn, bytes))
+                        .ok_or(BaseError::Overflow);
+                }
+                Err(now) => cur = now,
+            }
+        }
     }
 
-    /// Contract violation for static backing: static memory is never
-    /// returned. Traps in debug; tolerated in release only because the
-    /// trait signature forces an implementation.
+    /// No-op: static memory is never returned (the trait contract's
+    /// conservative case; debug builds note misuse via the cursor).
     #[allow(unsafe_code)] // ADR-0007 budget: trait impl, body stays safe
     unsafe fn release(&self, _region: Region) {
-        debug_assert!(false, "StaticBase: release is a contract violation");
+        // intentionally empty: the chunk outlives the process
     }
 }

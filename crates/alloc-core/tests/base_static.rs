@@ -18,33 +18,30 @@ fn nz(n: usize) -> NonZeroUsize {
     NonZeroUsize::new(n).expect("test constants are nonzero")
 }
 #[test]
-fn staticbase_single_claim_contract() {
+fn staticbase_is_a_multi_claim_bump() {
     let base = StaticBase::wrap(&CHUNK).expect("static chunk wraps");
-    let r = base
-        .reserve(nz(1024), 8)
-        .expect("first claim succeeds");
-    assert_eq!(r.bytes(), CHUNK.len(), "static base claims the whole chunk");
-    assert_eq!(r.start(), CHUNK.as_ptr().addr(), "region starts at chunk");
-    assert!(r.contains(CHUNK.as_ptr().addr()));
-    assert_eq!(
-        base.reserve(nz(1), 8),
-        Err(BaseError::OutOfMemory),
-        "second claim refused"
-    );
+    let r1 = base.reserve(nz(1024), 8).expect("first claim succeeds");
+    let r2 = base.reserve(nz(1024), 8).expect("second claim succeeds");
+    assert_eq!(r1.bytes(), 1024, "reserve serves the request, not the chunk");
+    assert_eq!(r2.start(), r1.end(), "bump cursor: disjoint adjacent regions");
+    assert_ne!(r1.start(), r2.start());
+    // exhaustion refuses cleanly
+    assert_eq!(base.reserve(nz(CHUNK.len()), 8), Err(BaseError::OutOfMemory));
 }
 
 #[test]
 fn staticbase_alignment_and_bounds() {
     static SMALL: [AtomicU8; 128] = [const { AtomicU8::new(0) }; 128];
     let base = StaticBase::wrap(&SMALL).expect("wraps");
-    // over-request refuses without claiming
+    // over-request refuses without consuming
     assert_eq!(base.reserve(nz(4096), 8), Err(BaseError::OutOfMemory));
-    // v0 semantics: align is advisory — the claim succeeds regardless of
-    // the static's own alignment (the carver aligns within the chunk)
-    let r = base.reserve(nz(64), 21).expect("claim after refusal");
-    assert_eq!(r.bytes(), 128);
-    // second claim refused
-    assert_eq!(base.reserve(nz(1), 8), Err(BaseError::OutOfMemory));
+    // bump honors the requested alignment inside the chunk
+    let r = base.reserve(nz(64), 5).expect("aligned claim"); // 32-byte align
+    assert_eq!(r.start() % 32, 0, "aligned within chunk");
+    // impossible alignment (beyond address bits) is an arithmetic error
+    assert_eq!(base.reserve(nz(8), 64), Err(BaseError::Overflow));
+    // the rest is still claimable
+    assert!(base.reserve(nz(8), 3).is_ok());
 }
 
 #[test]

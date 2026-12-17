@@ -130,8 +130,11 @@ impl BaseAlloc for MmapBase {
         let map_ptr = reserved.base_ptr().as_ptr();
         Self::sys_trim(map_ptr, head);
         Self::sys_trim(map_ptr.with_addr(tail_start), tail_len);
-        // proven bound: start+bytes ≤ tail_start ≤ reserved.end()
-        Region::new(start, bytes).ok_or(BaseError::Overflow)
+        // proven bound: start+bytes ≤ tail_start ≤ reserved.end();
+        // provenance derived from the mapping pointer (never Region::new)
+        NonNull::new(map_ptr.with_addr(start))
+            .and_then(|nn| Region::from_ptr(nn, bytes))
+            .ok_or(BaseError::Overflow)
     }
 
     #[allow(unsafe_code)] // ADR-0007: trait contract, delegates to seam 2/2

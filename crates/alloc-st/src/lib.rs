@@ -27,14 +27,14 @@
 #![no_std]
 #![deny(unsafe_code)]
 
-extern crate alloc;
-
+mod meta;
 mod raw;
+
+use meta::MetaVec;
 
 #[cfg(kani)]
 mod verify;
 
-use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 use core::ptr::{self, NonNull};
 
@@ -68,14 +68,20 @@ impl core::fmt::Display for StError {
 }
 
 /// Per-class span lists.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct ClassState {
     /// Span currently being popped.
     current: Option<u32>,
     /// Spans with at least one free slot (not current).
-    available: Vec<u32>,
+    available: MetaVec<u32>,
     /// Spans whose freelist is empty.
-    full: Vec<u32>,
+    full: MetaVec<u32>,
+}
+
+impl ClassState {
+    const fn new() -> Self {
+        Self { current: None, available: MetaVec::new(), full: MetaVec::new() }
+    }
 }
 
 /// Global span registry entry.
@@ -101,17 +107,21 @@ struct SpanInfo {
 pub struct StAlloc<B> {
     base: B,
     /// Reserved super-pages, in reservation order.
-    superpages: Vec<Region>,
+    superpages: MetaVec<Region>,
     /// Per super-page: free span indices (`1..SPANS_PER_SUPER`).
-    free_spans: Vec<Vec<usize>>,
+    free_spans: MetaVec<u32>,
     /// Global span registry; span id = index here.
-    spans: Vec<SpanInfo>,
+    spans: MetaVec<SpanInfo>,
     /// Per-class span lists.
     classes: [ClassState; CLASS_COUNT],
     /// Dedicated large regions (> one span, direct from base).
-    dedicated: Vec<Region>,
+    dedicated: MetaVec<Region>,
     /// Dedicated span ids (≤ one span, carved from heap space).
-    dedicated_spans: Vec<u32>,
+    dedicated_spans: MetaVec<u32>,
+    /// Invalidated registry ids, recycled on the next carve (ADR-0012
+    /// follow-up: the registry is bounded by concurrent spans, not by
+    /// carve history).
+    dead_sids: MetaVec<u32>,
 }
 
 impl<B: BaseAlloc> StAlloc<B> {
@@ -121,18 +131,13 @@ impl<B: BaseAlloc> StAlloc<B> {
     pub const fn new(base: B) -> Self {
         Self {
             base,
-            superpages: Vec::new(),
-            free_spans: Vec::new(),
-            spans: Vec::new(),
-            classes: [const {
-                ClassState {
-                    current: None,
-                    available: Vec::new(),
-                    full: Vec::new(),
-                }
-            }; CLASS_COUNT],
-            dedicated: Vec::new(),
-            dedicated_spans: Vec::new(),
+            superpages: MetaVec::new(),
+            free_spans: MetaVec::new(),
+            spans: MetaVec::new(),
+            classes: [const { ClassState::new() }; CLASS_COUNT],
+            dedicated: MetaVec::new(),
+            dedicated_spans: MetaVec::new(),
+            dead_sids: MetaVec::new(),
         }
     }
 
@@ -171,9 +176,10 @@ impl<B: BaseAlloc> StAlloc<B> {
         let sp_base = alloc_core::superpage::superpage_base(addr);
         if let Some(sp) = self.superpages.iter().position(|r| r.start() == sp_base) {
             let idx = alloc_core::superpage::span_index(addr);
-            // proven bound: sp < superpages.len()
-            #[allow(clippy::indexing_slicing)]
-            let sp_ptr = self.superpages[sp].base_ptr().as_ptr();
+            let Some(sp_region) = self.superpages.get(sp).copied() else {
+                return;
+            };
+            let sp_ptr = sp_region.base_ptr().as_ptr();
             if self.dealloc_dedicated_span(sp, idx, sp_ptr) {
                 return;
             }
@@ -182,14 +188,10 @@ impl<B: BaseAlloc> StAlloc<B> {
         }
         // dedicated region from base
         let pos = self.dedicated.iter().position(|r| r.contains(addr));
-        if let Some(p) = pos {
-            // proven bound: p < dedicated.len()
-            #[allow(clippy::indexing_slicing)]
-            let region = self.dedicated[p];
+        if let Some(region) = pos.and_then(|p| self.dedicated.swap_remove(p)) {
             // SAFETY: region came from self.base.reserve, is live, freed
-            // exactly once (removed below).
+            // exactly once (removed from the registry above).
             unsafe { self.base.release(region) };
-            self.dedicated.swap_remove(p);
         }
     }
 
@@ -208,12 +210,10 @@ impl<B: BaseAlloc> StAlloc<B> {
             return Err(StError::Oom);
         };
         let cs = class_size(c);
-        // proven bound: sid < spans.len() (ids are registry indices)
-        #[allow(clippy::indexing_slicing)]
-        let (base, base_ptr) = {
-            let info = &self.spans[sid as usize];
-            (info.base, info.base_ptr)
+        let Some(info) = self.spans.get(sid as usize).copied() else {
+            return Err(StError::Oom);
         };
+        let (base, base_ptr) = (info.base, info.base_ptr);
         // SAFETY: base is a live span owned by self (current list), cs is
         // its class size — pop_slot's contract holds; provenance carried
         // by base_ptr (derived from the super-page Region).
@@ -221,7 +221,9 @@ impl<B: BaseAlloc> StAlloc<B> {
         if exhausted {
             // freelist empty after this pop: current span is full
             self.classes[c].current = None;
-            self.classes[c].full.push(sid);
+            if self.classes[c].full.push(&self.base, sid).is_err() {
+                return Err(StError::Oom);
+            }
         }
         #[allow(clippy::cast_possible_truncation)] // slot < slots/span ≤ 16k
         let addr = base + slot as usize * cs;
@@ -239,27 +241,24 @@ impl<B: BaseAlloc> StAlloc<B> {
     }
 
     /// Acquire a free span `(superpage, span index)`, reserving a new
-    /// super-page when needed.
+    /// super-page when needed. Free spans are encoded `(sp << 8) | idx`
+    /// in one flat LIFO (idx < 32 by I3; sp < 2^24 by reservation count).
     fn take_free_span(&mut self) -> Result<(usize, usize), StError> {
-        let mut found: Option<(usize, usize)> = None;
-        for (ord, list) in self.free_spans.iter_mut().enumerate().rev() {
-            if let Some(idx) = list.pop() {
-                found = Some((ord, idx));
-                break;
-            }
-        }
-        if let Some(x) = found {
-            return Ok(x);
+        if let Some(v) = self.free_spans.pop() {
+            return Ok(((v >> 8) as usize, (v & 0xFF) as usize));
         }
         let region = reserve_superpage(&self.base)?;
         let ord = self.superpages.len();
-        self.superpages.push(region);
-        // reversed so pop() yields span 1 first (0 is metadata)
-        self.free_spans.push((1..SPANS_PER_SUPER).rev().collect());
-        // proven bound: just pushed
-        #[allow(clippy::indexing_slicing)]
-        let idx = self.free_spans[ord].pop().ok_or(StError::Oom)?;
-        Ok((ord, idx))
+        self.superpages.push(&self.base, region)?;
+        #[allow(clippy::cast_possible_truncation)] // ord < 2^24 in practice
+        let ord32 = ord as u32;
+        let mut idx = 1u32;
+        while (idx as usize) < SPANS_PER_SUPER {
+            self.free_spans.push(&self.base, (ord32 << 8) | idx)?;
+            idx += 1;
+        }
+        let v = self.free_spans.pop().ok_or(StError::Oom)?;
+        Ok(((v >> 8) as usize, (v & 0xFF) as usize))
     }
 
     /// Carve a dedicated span: serves exactly one object, so no freelist
@@ -269,11 +268,10 @@ impl<B: BaseAlloc> StAlloc<B> {
     fn carve_span_dedicated(&mut self) -> Result<u32, StError> {
         let (sp, idx) = self.take_free_span()?;
         // proven bounds: sp < superpages.len(); idx < SPANS_PER_SUPER
-        #[allow(clippy::indexing_slicing)]
-        let (base, sp_ptr) = {
-            let region = &self.superpages[sp];
-            (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr())
+        let Some(region) = self.superpages.get(sp).copied() else {
+            return Err(StError::Oom);
         };
+        let (base, sp_ptr) = (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr());
         #[allow(clippy::cast_possible_truncation)] // registry ≤ u32::MAX
         let sid = u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?;
         #[allow(clippy::cast_possible_truncation)] // idx < 32
@@ -292,12 +290,19 @@ impl<B: BaseAlloc> StAlloc<B> {
                 },
             );
         }
-        self.spans.push(SpanInfo {
+        let info = SpanInfo {
             base,
             base_ptr: sp_ptr.with_addr(base),
             sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
             idx: idx8,
-        });
+        };
+        if let Some(dead) = self.dead_sids.pop() {
+            if let Some(entry) = self.spans.get_mut(dead as usize) {
+                *entry = info;
+                return Ok(dead);
+            }
+        }
+        self.spans.push(&self.base, info)?;
         Ok(sid)
     }
 
@@ -306,11 +311,10 @@ impl<B: BaseAlloc> StAlloc<B> {
     #[allow(clippy::indexing_slicing)] // c < CLASS_COUNT by class_for (I2)
     fn init_span(&mut self, sp: usize, idx: usize, c: usize) -> Result<u32, StError> {
         // proven bounds: sp < superpages.len(); idx < SPANS_PER_SUPER
-        #[allow(clippy::indexing_slicing)]
-        let (base, sp_ptr) = {
-            let region = &self.superpages[sp];
-            (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr())
+        let Some(region) = self.superpages.get(sp).copied() else {
+            return Err(StError::Oom);
         };
+        let (base, sp_ptr) = (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr());
         #[allow(clippy::cast_possible_truncation)] // idx < 32
         let idx8 = idx as u8;
         #[allow(clippy::cast_possible_truncation)] // registry ≤ u32::MAX
@@ -340,12 +344,19 @@ impl<B: BaseAlloc> StAlloc<B> {
                 },
             );
         }
-        self.spans.push(SpanInfo {
+        let info = SpanInfo {
             base,
             base_ptr: sp_ptr.with_addr(base),
             sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
             idx: idx8,
-        });
+        };
+        if let Some(dead) = self.dead_sids.pop() {
+            if let Some(entry) = self.spans.get_mut(dead as usize) {
+                *entry = info;
+                return Ok(dead);
+            }
+        }
+        self.spans.push(&self.base, info)?;
         Ok(sid)
     }
 
@@ -356,10 +367,10 @@ impl<B: BaseAlloc> StAlloc<B> {
     fn alloc_dedicated(&mut self, layout: core::alloc::Layout) -> Result<NonNull<u8>, StError> {
         if layout.size() <= SPAN_BYTES && layout.align() <= SPAN_BYTES {
             let sid = self.carve_span_dedicated()?;
-            self.dedicated_spans.push(sid);
-            // proven bound: sid < spans.len()
-            #[allow(clippy::indexing_slicing)]
-            let span = self.spans[sid as usize];
+            self.dedicated_spans.push(&self.base, sid)?;
+            let Some(span) = self.spans.get(sid as usize).copied() else {
+                return Err(StError::Oom);
+            };
             // SAFETY: base_ptr is non-null (derived from a live region
             // pointer); provenance carried from the super-page.
             unsafe { return Ok(NonNull::new_unchecked(span.base_ptr)) };
@@ -369,7 +380,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         let region = self.base.reserve(bytes, align_log2).map_err(|e| match e {
             BaseError::OutOfMemory | BaseError::Overflow | BaseError::Unsupported => StError::Oom,
         })?;
-        self.dedicated.push(region);
+        self.dedicated.push(&self.base, region)?;
         Ok(region.base_ptr())
     }
 
@@ -380,21 +391,19 @@ impl<B: BaseAlloc> StAlloc<B> {
             .dedicated_spans
             .iter()
             .rposition(|&s| {
-                // proven bound: s < spans.len() (ids are registry indices)
-                #[allow(clippy::indexing_slicing)]
-                let info = self.spans[s as usize];
-                info.sp as usize == sp && u32::from(info.idx) == u32::try_from(idx).unwrap_or(32)
+                self.spans.get(s as usize).copied().is_some_and(|info| {
+                    info.sp as usize == sp && u32::from(info.idx) == u32::try_from(idx).unwrap_or(32)
+                })
             })
         else {
             return false;
         };
-        // proven bound: sid_pos < dedicated_spans.len()
-        #[allow(clippy::indexing_slicing)]
-        let sid = self.dedicated_spans[sid_pos];
-        self.dedicated_spans.swap_remove(sid_pos);
-        // proven bound: sid < spans.len()
-        #[allow(clippy::indexing_slicing)]
-        let base = self.spans[sid as usize].base;
+        let Some(sid) = self.dedicated_spans.swap_remove(sid_pos) else {
+            return false;
+        };
+        let Some(base) = self.spans.get(sid as usize).map(|i| i.base) else {
+            return false;
+        };
         // SAFETY: ma is the metadata address of a live dedicated span.
         unsafe {
             raw::write_meta(
@@ -409,16 +418,15 @@ impl<B: BaseAlloc> StAlloc<B> {
                 },
             );
         }
-        // proven bound: sp < free_spans.len()
-        #[allow(clippy::indexing_slicing)]
-        self.free_spans[sp].push(idx);
+        // encode (sp << 8) | idx; metadata OOM here only leaks the span
+        #[allow(clippy::cast_possible_truncation)] // sp < 2^24, idx < 32
+        let _ = self.free_spans.push(&self.base, ((sp as u32) << 8) | idx as u32);
         // invalidate the registry entry (see dealloc_small's return path)
-        #[allow(clippy::indexing_slicing)] // sid < spans.len()
-        {
-            let info = &mut self.spans[sid as usize];
+        if let Some(info) = self.spans.as_mut_slice().get_mut(sid as usize) {
             info.sp = u32::MAX;
             info.idx = u8::MAX;
         }
+        let _ = self.dead_sids.push(&self.base, sid);
         true
     }
 
@@ -460,12 +468,10 @@ impl<B: BaseAlloc> StAlloc<B> {
         let Ok(sid) = u32::try_from(sid_pos) else {
             return;
         };
-        // proven bound: sid < spans.len()
-        #[allow(clippy::indexing_slicing)]
-        let (base, base_ptr) = {
-            let info = &self.spans[sid as usize];
-            (info.base, info.base_ptr)
+        let Some(info) = self.spans.get(sid as usize).copied() else {
+            return;
         };
+        let (base, base_ptr) = (info.base, info.base_ptr);
         let slot = (addr - base) / cs;
         if slot >= SPAN_BYTES / cs {
             return;
@@ -483,48 +489,27 @@ impl<B: BaseAlloc> StAlloc<B> {
                 #[allow(clippy::indexing_slicing)]
                 full.swap_remove(p);
             }
-            self.classes[c].available.push(sid);
+            let _ = self.classes[c].available.push(&self.base, sid);
         }
-        // span fully free → return it to the super-page
-        // SAFETY: ma_ptr contract as above.
-        let now_used = unsafe { raw::used_slots(ma_ptr) };
-        if now_used == 0 {
-            if self.classes[c].current == Some(sid) {
-                self.classes[c].current = None;
-            }
-            for list in [&mut self.classes[c].available, &mut self.classes[c].full] {
-                if let Some(p) = list.iter().position(|&s| s == sid) {
-                    // proven bound: p < list.len()
-                    #[allow(clippy::indexing_slicing)]
-                    list.swap_remove(p);
-                }
-            }
-            // SAFETY: resetting a fully-freed span's meta to Free;
-            // provenance via with_addr from the super-page pointer.
-            unsafe {
-                raw::write_meta(
-                    ma_ptr,
-                    SpanMeta {
-                        state: SpanState::Free as u32,
-                        class_idx: 0,
-                        used_slots: 0,
-                        free_head: END,
-                        reserved: [0; 2],
-                        epoch: 0,
-                    },
-                );
-            }
-            // proven bound: sp < free_spans.len()
-            #[allow(clippy::indexing_slicing)]
-            self.free_spans[sp].push(idx);
-        }
+        // Spans are POOLED, not returned eagerly: an empty span stays on the
+        // class's available list for reuse (the churn pattern frees-then-
+        // allocs one slot per op; eager return forced a full chain rebuild
+        // per op, measured ~770 ns/op). Returning spans to the super-page (and
+        // memory to the OS) is the decommit policy's job (S3.03).
         let _ = used;
+
     }
 
     /// Reserved super-pages (diagnostics).
     #[must_use]
     pub fn superpage_count(&self) -> usize {
         self.superpages.len()
+    }
+
+    /// Registry entries (diagnostics: grows on every re-carve).
+    #[must_use]
+    pub fn span_count(&self) -> usize {
+        self.spans.len()
     }
 }
 

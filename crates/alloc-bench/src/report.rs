@@ -49,6 +49,13 @@ pub fn human_table(res: &SuiteResult) -> String {
         "\nconfig: rounds={} ops={} seed={:#x} st_only={}",
         res.config.rounds, res.config.ops, res.config.seed, res.config.st_only
     );
+    #[cfg(feature = "global-st")]
+    {
+        // SAFETY: the CLI is single-threaded at this point (all workers joined).
+        #[allow(unsafe_code)]
+        let (sps, spans) = unsafe { alloc_st::GlobalStAlloc::stats() };
+        let _ = writeln!(out, "heap: superpages={sps} spans={spans}");
+    }
     out
 }
 
