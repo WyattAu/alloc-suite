@@ -72,13 +72,42 @@ pub const fn class_size(idx: usize) -> usize {
 /// Total function; `None` means "not a small allocation" (dedicated/large
 /// path upstream). `align` is normalized to its pow2 ceiling first, so
 /// non-pow2 aligns behave like the next pow2 up.
+///
+/// O(1) resolution: classes are grouped by exact byte-stride bands
+/// (step `8·2^k`); the band follows from the size's bit length, and a
+/// per-band offset + residual division pick the index without a scan.
+/// The forward alignment walk is bounded (≤ 4 entries per band, ≤ 6
+/// bands). Kani K1 proves this form equivalent to the linear scan.
 #[must_use]
 pub const fn class_for(size: usize, align: usize) -> Option<usize> {
     if size > MAX_SMALL || align > MAX_SMALL || align == 0 {
         return None;
     }
     let need = align.next_power_of_two();
-    let mut i = 0;
+
+    // Band k holds classes with step 8·2^k. A size in band k, below the
+    // band's ceiling b_hi = 64·2^(k-1) (k=0: ≤ 64), has index
+    // OFFSET[k] + (s - 1 - BAND_FLOOR[k]) / STEP[k].
+    const BAND_OFFSET: [usize; 7] = [0, 8, 12, 16, 20, 24, 28];
+    const BAND_FLOOR: [usize; 7] = [0, 64, 128, 256, 512, 1024, 2048];
+    const BAND_STEP: [usize; 7] = [8, 16, 32, 64, 128, 256, 512];
+
+    let eff = if size == 0 { 1 } else { size };
+    // band k covers sizes (64·2^(k-1), 64·2^k] (band 0: ≤ 64) — found by
+    // a bounded walk (≤ 6 steps; obviously correct, no bit-length edge
+    // cases: 64 = 2^6 has bits 7 but belongs to band 0)
+    let mut band = 0usize;
+    while band < 6 && eff > (64usize << band) {
+        band += 1;
+    }
+
+    // class index: OFFSET + (s - FLOOR - 1) / STEP — the first class of
+    // band k is FLOOR + STEP (e.g. band 1: 64+16 = 80)
+    let floor = BAND_FLOOR[band];
+    let idx = BAND_OFFSET[band] + (eff - floor - 1) / BAND_STEP[band];
+
+    // alignment filter: walk forward (≤ 4 entries per band, ≤ 6 bands)
+    let mut i = idx;
     while i < CLASS_COUNT {
         // proven bound: i < len
         #[allow(clippy::indexing_slicing)]
