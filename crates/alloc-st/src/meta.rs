@@ -123,18 +123,26 @@ impl<T: Copy> MetaVec<T> {
     }
 
     /// Remove element `i` by swapping in the last; `None` if absent.
+    ///
+    /// Found by miri (st_basic::large_objects): when `i` is the last
+    /// element, `copy_nonoverlapping(src, src, 1)` is UB by contract even
+    /// though it is a hardware no-op — the tail move is skipped in that
+    /// case.
     #[allow(unsafe_code)] // ADR-0011 extension: element move
     pub fn swap_remove(&mut self, i: usize) -> Option<T> {
         if i >= self.len {
             return None;
         }
         let last = self.len - 1;
-        // SAFETY: both indices < len; swap keeps all slots initialized.
+        // SAFETY: both indices < len; the tail move is skipped when the
+        // victim is the tail itself (identical ranges are UB for
+        // copy_nonoverlapping); all slots stay initialized (T: Copy).
         unsafe {
             let p = self.ptr.as_ptr();
             let victim = p.add(i).read();
-            let tail = p.add(last);
-            core::ptr::copy_nonoverlapping(tail, p.add(i), 1);
+            if i != last {
+                core::ptr::copy_nonoverlapping(p.add(last), p.add(i), 1);
+            }
             self.len = last;
             Some(victim)
         }

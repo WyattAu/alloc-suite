@@ -62,5 +62,6 @@ replace this with in S2.
 | 2026-12-15 | replay | determinism (2 formulations) | green |
 | 2026-12-15 | wasm | st suite under wasmtime/wasip1 | green (9 tests) |
 | 2026-12-15 | miri | st_basic (7/7, all engine paths) | **green** (`-Zmiri-ignore-leaks` for the intentional fixture backings) |
+| 2026-12-16 | miri | st_basic post-MetaVec/bump refactor | **caught: `swap_remove(last)` issued copy_nonoverlapping with identical ranges (UB by contract)** — fixed by skipping the tail move; re-run in progress |
 | 2026-12-15 | miri | st_replay | **NOT CLAIMED** — interpretation cost on the 2 MiB zeroed backings does not converge (hours for 8 ops); native determinism tests cover the property, st_basic miri covers every engine path |
 | 2026-12-16 | kani | K6 chain coverage (permutation + termination, cs ∈ {8,16}) | **VERIFICATION SUCCESSFUL** (0.67.0) |
