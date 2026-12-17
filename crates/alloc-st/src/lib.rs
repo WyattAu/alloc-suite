@@ -276,7 +276,6 @@ impl<B: BaseAlloc> StAlloc<B> {
         let sid = u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?;
         #[allow(clippy::cast_possible_truncation)] // idx < 32
         let idx8 = idx as u8;
-        // SAFETY: meta address inside a live super-page; no chain build.
         unsafe {
             raw::write_meta(
                 sp_ptr.with_addr(meta_addr(base)),
@@ -285,7 +284,8 @@ impl<B: BaseAlloc> StAlloc<B> {
                     class_idx: 0,
                     used_slots: 1,
                     free_head: END,
-                    reserved: [0; 2],
+                    // registry id for O(1) free resolution
+                    reserved: [sid, 0],
                     epoch: 0,
                 },
             );
@@ -447,7 +447,8 @@ impl<B: BaseAlloc> StAlloc<B> {
         // SAFETY: ma_ptr is the metadata address of a span inside a live
         // super-page of ours (sp matched above); provenance via with_addr
         // from the super-page pointer.
-        let (state, c, used) = unsafe { raw::meta_state_class_used(ma_ptr) };
+        // span id comes from the meta (written at carve): O(1) resolution
+        let (state, c, used, sid) = unsafe { raw::meta_state_class_used(ma_ptr) };
         if c as usize >= CLASS_COUNT || state != SpanState::Active as u32 {
             return;
         }
@@ -457,17 +458,6 @@ impl<B: BaseAlloc> StAlloc<B> {
             // layout mismatch is a caller contract violation
             return;
         }
-        let Some(sid_pos) = self
-            .spans
-            .iter()
-            .rposition(|s| s.sp as usize == sp && u32::from(s.idx) == u32::try_from(idx).unwrap_or(32))
-        else {
-            return;
-        };
-        #[allow(clippy::cast_possible_truncation)] // registry ≤ u32::MAX
-        let Ok(sid) = u32::try_from(sid_pos) else {
-            return;
-        };
         let Some(info) = self.spans.get(sid as usize).copied() else {
             return;
         };

@@ -110,18 +110,19 @@ pub unsafe fn state_of(base: *mut u8) -> u32 {
     unsafe { ptr::read_unaligned(base.with_addr(meta_addr(base.addr()) + offset_of!(SpanMeta, state)).cast::<u32>()) }
 }
 
-/// Read `(state, class_idx, used_slots)` in one pass.
+/// Read `(state, class_idx, used_slots, span_id)` in one pass.
+/// `span_id` is the registry index written at carve (`reserved[0]`).
 ///
 /// # Safety
 /// `meta_ptr` must be the provenance-carrying metadata address of a
 /// live span (`super_base + idx·32`) — NOT the span base.
 #[allow(unsafe_code)] // ADR-0011 budget: read-side of seam 4/4
-pub unsafe fn meta_state_class_used(meta_ptr: *mut u8) -> (u32, u32, u32) {
+pub unsafe fn meta_state_class_used(meta_ptr: *mut u8) -> (u32, u32, u32, u32) {
     // SAFETY: meta_ptr is the metadata address inside a live super-page;
     // provenance via with_addr from the super-page pointer; holds a
     // SpanMeta (32 B, align 8).
     let m = unsafe { ptr::read_unaligned(meta_ptr.cast::<SpanMeta>()) };
-    (m.state, m.class_idx, m.used_slots)
+    (m.state, m.class_idx, m.used_slots, m.reserved[0])
 }
 
 /// Write a full `SpanMeta` (carve/free transitions).
