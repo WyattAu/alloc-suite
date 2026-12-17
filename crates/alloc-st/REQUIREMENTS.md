@@ -24,6 +24,8 @@ list and re-enter service on their next free.
 
 - Unit tier: tests/st_basic.rs (alloc distinctness, LIFO reuse, class
   separation via span meta) — **green**
+- Free-path resolution: O(1) via `SpanMeta.reserved[0]` (registry id
+  written at carve; read with state/class/used in one pass)
 - Miri tier: engine end-to-end — see verification log
 
 ## REQ-ST-003 — dedicated paths
