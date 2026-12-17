@@ -4,6 +4,22 @@ use std::fmt::Write;
 
 use crate::runner::SuiteResult;
 
+/// Peak resident set size (`VmHWM`, KiB) for the whole process — Linux
+/// only, coarse (process-lifetime high-water mark, not per-workload).
+/// The first counter of the S1.02 batch; per-workload isolation arrives
+/// with child-process runners.
+#[cfg(target_os = "linux")]
+fn vm_hwm_kb() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb);
+        }
+    }
+    None
+}
+
 /// bench-hub iai text form: one `bench metric value` line per measurement.
 /// Metric `per_op_ns` (unit `ns` in bench-hub) is the gate metric; lower
 /// is better and bench-hub's noise floor decides regressions.
@@ -14,6 +30,10 @@ pub fn iai_lines(res: &SuiteResult) -> Vec<String> {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // display rounding
         let ns = r.per_op_ns_min.round() as u64;
         lines.push(format!("{} per_op_ns {}", r.name, ns));
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(kb) = vm_hwm_kb() {
+        lines.push(format!("suite_peak_rss_kb peak_rss_kb {kb}"));
     }
     lines
 }
