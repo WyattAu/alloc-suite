@@ -7,6 +7,11 @@
 
 // Test ergonomics: expect is the assertion mechanism in tests.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+// NOTE: these tests drive StaticBase directly (no global wrapper). If a
+// future test installs GlobalStAlloc, the suite MUST run with
+// --test-threads=1: the global allocator is single-threaded by contract
+// (REQ-ST-005; parallel harness threads racing it corrupt the registry —
+// observed 2026-12-16, diagnostic panic fired with full values).
 
 use core::sync::atomic::AtomicU8;
 

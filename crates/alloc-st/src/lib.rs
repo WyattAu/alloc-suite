@@ -462,6 +462,12 @@ impl<B: BaseAlloc> StAlloc<B> {
             return;
         };
         let (base, base_ptr) = (info.base, info.base_ptr);
+        if addr < base {
+            panic!(
+                "dealloc_small: addr {addr:#x} below span base {base:#x} (sid {sid}, sp {}, idx {})",
+                info.sp, info.idx
+            );
+        }
         let slot = (addr - base) / cs;
         if slot >= SPAN_BYTES / cs {
             return;

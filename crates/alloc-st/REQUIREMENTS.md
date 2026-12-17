@@ -54,6 +54,17 @@ impl rests solely on the documented single-thread discipline. The loom
 scaffold (alloc-core tests/loom.rs) is the pattern alloc-mt will
 replace this with in S2.
 
+**Enforcement finding (2026-12-16):** installing `GlobalStAlloc` routes
+EVERY process allocation — including the cargo test harness running
+tests on parallel threads — through the unsynchronized heap. Running the
+st_basic suite under a parallel harness produced registry corruption
+(spans idx30/idx31 raced; diagnostic panic fired with full values — the
+guard added in the O(1) change worked as designed). Contract: builds
+with `global-st`/`global` must run tests with `--test-threads=1`, or the
+crate's own tests must avoid the global wrapper (they use StaticBase
+directly and are exempt). alloc-mt (S2) removes the limitation
+structurally.
+
 ## Verification log
 
 | date | tier | scope | result |
