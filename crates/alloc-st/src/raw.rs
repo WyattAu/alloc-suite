@@ -56,6 +56,18 @@ pub unsafe fn pop_slot(base: *mut u8, cs: usize) -> (u32, bool) {
     (head, next == END)
 }
 
+/// Read a span's cached freelist head (meta `free_head` field).
+///
+/// # Safety
+/// `base` must be a provenance-carrying span base pointer (live span).
+#[must_use]
+#[allow(unsafe_code)] // ADR-0011 budget: read-side of seam 4/4
+pub unsafe fn read_free_head(base: *mut u8) -> u32 {
+    let head_int = meta_addr(base.addr()) + offset_of!(SpanMeta, free_head);
+    // SAFETY: inside metadata span, 4-byte aligned, holds u32.
+    unsafe { ptr::read_unaligned(base.with_addr(head_int).cast::<u32>()) }
+}
+
 /// Push a slot back onto its span's freelist. Returns `was_full`
 /// (`true` when the freelist was empty before the push — the span was
 /// on a full list).
@@ -89,6 +101,25 @@ pub unsafe fn push_slot(base: *mut u8, cs: usize, slot: u32) -> bool {
     prev == END
 }
 
+/// Push a slot onto a NON-current span's freelist (meta-resident head).
+///
+/// # Safety
+/// `base`/`cs` as for `pop_slot`; `slot` currently allocated in this span.
+#[allow(unsafe_code)] // ADR-0011 seam 2/4
+pub unsafe fn push_meta_slot(base: *mut u8, cs: usize, slot: u32) {
+    let head_int = meta_addr(base.addr()) + offset_of!(SpanMeta, free_head);
+    let head_ptr = base.with_addr(head_int);
+    // SAFETY: head_ptr contract as in pop_slot.
+    let prev = unsafe { ptr::read_unaligned(head_ptr.cast::<u32>()) };
+    let slot_ptr = base.with_addr(base.addr() + slot as usize * cs);
+    // SAFETY: slot_ptr inside the span; the slot is being freed (caller
+    // contract) — writing the chain pointer into it is the freelist
+    // representation.
+    unsafe { ptr::write_unaligned(slot_ptr.cast::<u32>(), prev) };
+    // SAFETY: head_ptr contract as in pop_slot.
+    unsafe { ptr::write_unaligned(head_ptr.cast::<u32>(), slot) };
+}
+
 /// Read the live-slot count of a span.
 ///
 /// # Safety
@@ -117,6 +148,7 @@ pub unsafe fn state_of(base: *mut u8) -> u32 {
 /// `meta_ptr` must be the provenance-carrying metadata address of a
 /// live span (`super_base + idx·32`) — NOT the span base.
 #[allow(unsafe_code)] // ADR-0011 budget: read-side of seam 4/4
+#[allow(clippy::indexing_slicing, clippy::cast_possible_truncation)] // meta fields proven by I6
 pub unsafe fn meta_state_class_used(meta_ptr: *mut u8) -> (u32, u32, u32, u32) {
     // SAFETY: meta_ptr is the metadata address inside a live super-page;
     // provenance via with_addr from the super-page pointer; holds a

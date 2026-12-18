@@ -124,7 +124,7 @@ impl<T: Copy> MetaVec<T> {
 
     /// Remove element `i` by swapping in the last; `None` if absent.
     ///
-    /// Found by miri (st_basic::large_objects): when `i` is the last
+    /// Found by miri (`st_basic::large_objects`): when `i` is the last
     /// element, `copy_nonoverlapping(src, src, 1)` is UB by contract even
     /// though it is a hardware no-op — the tail move is skipped in that
     /// case.
@@ -195,6 +195,15 @@ impl<T: Copy + core::fmt::Debug> core::fmt::Debug for MetaVec<T> {
         f.debug_list().entries(self.as_slice()).finish()
     }
 }
+
+// SAFETY: MetaVec's elements are Copy (no drop), all access is
+// bounds-checked through &self/&mut self, and the MT front-end
+// serializes writers per heap (single-owner contract, ADR-0012). The
+// NonNull field is provenance for the reserved region only.
+#[allow(unsafe_code)] // ADR-0012: container Send/Sync contract
+unsafe impl<T: Copy + Send> Send for MetaVec<T> {}
+#[allow(unsafe_code)] // ADR-0012 family
+unsafe impl<T: Copy + Sync> Sync for MetaVec<T> {}
 
 impl<T: Copy> Default for MetaVec<T> {
     fn default() -> Self {

@@ -93,7 +93,10 @@ mod tests {
         for l in &lines {
             let parts: Vec<&str> = l.split(' ').collect();
             assert_eq!(parts.len(), 3, "iai line must be bench metric value: {l}");
-            assert_eq!(parts.get(1), Some(&"per_op_ns"));
+            assert!(
+                matches!(parts.get(1), Some(&"per_op_ns" | &"peak_rss_kb")),
+                "known metric: {l}"
+            );
             assert!(parts.last().and_then(|v| v.parse::<u64>().ok()).is_some(), "value must parse: {l}");
         }
     }

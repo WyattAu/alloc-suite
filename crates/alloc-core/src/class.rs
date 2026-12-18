@@ -80,6 +80,10 @@ pub const fn class_size(idx: usize) -> usize {
 /// bands). Kani K1 proves this form equivalent to the linear scan.
 #[must_use]
 pub const fn class_for(size: usize, align: usize) -> Option<usize> {
+    const BAND_OFFSET: [usize; 7] = [0, 8, 12, 16, 20, 24, 28];
+    const BAND_FLOOR: [usize; 7] = [0, 64, 128, 256, 512, 1024, 2048];
+    const BAND_STEP: [usize; 7] = [8, 16, 32, 64, 128, 256, 512];
+
     if size > MAX_SMALL || align > MAX_SMALL || align == 0 {
         return None;
     }
@@ -88,10 +92,6 @@ pub const fn class_for(size: usize, align: usize) -> Option<usize> {
     // Band k holds classes with step 8·2^k. A size in band k, below the
     // band's ceiling b_hi = 64·2^(k-1) (k=0: ≤ 64), has index
     // OFFSET[k] + (s - 1 - BAND_FLOOR[k]) / STEP[k].
-    const BAND_OFFSET: [usize; 7] = [0, 8, 12, 16, 20, 24, 28];
-    const BAND_FLOOR: [usize; 7] = [0, 64, 128, 256, 512, 1024, 2048];
-    const BAND_STEP: [usize; 7] = [8, 16, 32, 64, 128, 256, 512];
-
     let eff = if size == 0 { 1 } else { size };
     // band k covers sizes (64·2^(k-1), 64·2^k] (band 0: ≤ 64) — found by
     // a bounded walk (≤ 6 steps; obviously correct, no bit-length edge
@@ -103,8 +103,10 @@ pub const fn class_for(size: usize, align: usize) -> Option<usize> {
 
     // class index: OFFSET + (s - FLOOR - 1) / STEP — the first class of
     // band k is FLOOR + STEP (e.g. band 1: 64+16 = 80)
-    let floor = BAND_FLOOR[band];
-    let idx = BAND_OFFSET[band] + (eff - floor - 1) / BAND_STEP[band];
+    // proven bound: band < 7 == BAND.len() (walk caps at 6)
+    #[allow(clippy::indexing_slicing)]
+    let (floor, step, off) = (BAND_FLOOR[band], BAND_STEP[band], BAND_OFFSET[band]);
+    let idx = off + (eff - floor - 1) / step;
 
     // alignment filter: walk forward (≤ 4 entries per band, ≤ 6 bands)
     let mut i = idx;

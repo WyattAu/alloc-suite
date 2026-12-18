@@ -65,6 +65,14 @@ struct Bookkeeping {
 #[allow(unsafe_code)] // ADR-0011 family: the sharing contract
 unsafe impl<B: BaseAlloc> Sync for HeapSlot<B> {}
 
+// SAFETY: the same single-owner contract as HeapSlot's Sync: engines are
+// touched only by their bound ordinal through &self methods; SpanInfo's
+// raw pointer is a provenance handle (never dereferenced directly).
+#[allow(unsafe_code)] // ADR-0011 family: the sharing contract
+unsafe impl<B: BaseAlloc> Send for Registry<B> {}
+#[allow(unsafe_code)] // ADR-0011 family
+unsafe impl<B: BaseAlloc> Sync for Registry<B> {}
+
 impl<B: BaseAlloc> Registry<B> {
     /// Build a registry with `n` heaps (n ≥ 1, n ≥ live thread count).
     /// `base` builds one base per heap; memory reserves lazily.
@@ -74,6 +82,7 @@ impl<B: BaseAlloc> Registry<B> {
         let mut heaps = Vec::with_capacity(n);
         for i in 0..n {
             let mut engine = StAlloc::new(base(i));
+            #[allow(clippy::cast_possible_truncation)] // heap count ≤ u32::MAX by contract
             engine.set_owner_tag(i as u32);
             heaps.push(HeapSlot {
                 engine: UnsafeCell::new(engine),
@@ -205,7 +214,6 @@ impl<B: BaseAlloc> Registry<B> {
             // live, freed exactly once (removed from bookkeeping above).
             unsafe { (*slot.engine.get()).dealloc(ptr, layout) };
             let _ = region;
-            return;
         }
     }
 

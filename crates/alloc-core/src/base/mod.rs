@@ -97,6 +97,15 @@ impl Region {
     }
 }
 
+// SAFETY: Region is an address-range HANDLE: it is never dereferenced
+// through its own pointer field (all accesses go through with_addr from
+// provenance-carrying pointers per ADR-0011), and the range itself is
+// plain integers. Moving it across threads cannot cause data races.
+#[allow(unsafe_code)] // the handle's Send/Sync contract
+unsafe impl Send for Region {}
+#[allow(unsafe_code)] // ADR-0011 family
+unsafe impl Sync for Region {}
+
 /// Base-allocation failure modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BaseError {
