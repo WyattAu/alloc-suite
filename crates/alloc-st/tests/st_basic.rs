@@ -127,6 +127,30 @@ fn large_objects_take_the_dedicated_path() {
 }
 
 #[test]
+fn dedicated_spans_recycle_without_growth() {
+    // REQ-ST-003 regression: dedicated spans (<= one span, carved per
+    // large block) previously leaked on free (found 2026-12-17 via
+    // suite_peak_rss_kb: 5.2 GB in the mixed campaign). 40 cycles of
+    // 8 KiB alloc/free must recycle the same span, not exhaust the
+    // super-page's 31 free spans.
+    let mut heap = heap();
+    for cycle in 0..40 {
+        let p = heap
+            .alloc(layout(8192, 8))
+            .unwrap_or_else(|e| panic!("cycle {cycle}: {e:?}"));
+        // SAFETY: live allocation; pattern-check.
+        unsafe { p.as_ptr().write_bytes(0x77, 8192) };
+        // SAFETY: live allocation freed exactly once.
+        unsafe { heap.dealloc(p, layout(8192, 8)) };
+    }
+    assert!(
+        heap.superpage_count() <= 2,
+        "dedicated spans must recycle, not grow: {} superpages",
+        heap.superpage_count()
+    );
+}
+
+#[test]
 fn zst_returns_dangling_aligned() {
     let mut heap = heap();
     let z = heap.alloc(layout(0, 16)).expect("ZST");

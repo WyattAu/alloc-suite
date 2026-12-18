@@ -106,6 +106,8 @@ struct SpanInfo {
     sp: u32,
     /// Span index within the super-page (1..32; 0 is metadata).
     idx: u8,
+    /// True for dedicated spans (one block per span, REQ-ST-003).
+    dedicated: bool,
 }
 
 /// Single-threaded allocator over a [`BaseAlloc`].
@@ -328,6 +330,7 @@ impl<B: BaseAlloc> StAlloc<B> {
             base_ptr: sp_ptr.with_addr(base),
             sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
             idx: idx8,
+            dedicated: false,
         };
         if let Some(dead) = self.dead_sids.pop() {
             if let Some(entry) = self.spans.get_mut(dead as usize) {
@@ -383,6 +386,7 @@ impl<B: BaseAlloc> StAlloc<B> {
             base_ptr: sp_ptr.with_addr(base),
             sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
             idx: idx8,
+            dedicated: false,
         };
         if let Some(dead) = self.dead_sids.pop() {
             if let Some(entry) = self.spans.get_mut(dead as usize) {

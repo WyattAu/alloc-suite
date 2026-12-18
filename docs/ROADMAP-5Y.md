@@ -273,6 +273,9 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 | ADR-0008 | tiered-host measurement doctrine | **DECIDED 2026-12-15 (ratified)**: workstation = ST-truth (3 daily attempts), host01 = MT + noise-map; G0 redefined v6; host01 ST re-enters gate if a ≤2% window emerges |
 | ADR-0009 | S1.04-before-S1.09 ordering | **DECIDED 2026-12-15 (ratified)**: correctness rig precedes allocator construction; soaks start the day their subject exists (wall-clock long pole) |
 | ADR-0010 | kani harness placement + bounds policy | **DECIDED 2026-12-15**: harnesses in src/verify.rs (alloc-kit pattern), bounds in header + REQUIREMENTS.md, unwind 64, placement made `pub(crate)` for harness access; kani 0.67.0 pin in CI |
+| ADR-0011 | alloc-st seam budget | **DECIDED 2026-12-15**: raw seam budget; **shrunk 2026-12-17** by ADR-0013 (slot round-trip fns removed) |
+| ADR-0012 | metadata self-allocation | **FOUND+FIXED 2026-12-16**: StAlloc bookkeeping Vecs re-entered the global allocator (gdb-verified re-entrancy segfault) — MetaVec over the base; old regions leak by design (bounded by heap growth) |
+| ADR-0013 | span-keyed heap-side heads (S1.12) | **DECIDED 2026-12-17**: `heads: MetaVec<u32>` indexed by span id replaces meta free_head round-trips; single-source-of-truth per span; kill criterion: BASELINES v1.2 geomean ≤ 1.3× vs mimalloc within two canary-gated windows, else the registered pivot fires (determinism + tiered verification = alloc-st's value proposition; alloc-mt carries performance) |
 
 ### Next actions (updated 2026-12-15, post-S1.01 session)
 
