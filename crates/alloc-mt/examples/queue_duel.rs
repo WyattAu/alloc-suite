@@ -1,6 +1,7 @@
-//! S2.03 duel: OwnerQueue (intrusive drain-swap) vs MessageQueue
+//! S2.03 duel: `OwnerQueue` (intrusive drain-swap) vs `MessageQueue`
 //! (bounded Vyukov ring) — first performance signal for the remote-free
 //! design decision.
+#![allow(clippy::expect_used, clippy::unwrap_used)] // example ergonomics
 //!
 //! NOT a PRE-REG-gated claim: this is an internal design benchmark on a
 //! synthetic pattern (no real blocks). The S2.03 gate re-runs the duel
@@ -23,9 +24,10 @@ fn now() -> Instant {
     Instant::now()
 }
 
-/// OwnerQueue duel round: T producers enqueue OPS_PER unique ids each;
+/// `OwnerQueue` duel round: T producers enqueue `OPS_PER` unique ids each;
 /// wall-clock of the enqueue phase (owner drains after join, outside
 /// timing).
+#[allow(clippy::indexing_slicing)] // duel-local: ids bounded by construction
 fn owner_queue_round() -> u128 {
     let cap = PRODUCERS * OPS_PER + 8;
     let nodes: &'static [Node] =
@@ -62,7 +64,7 @@ fn owner_queue_round() -> u128 {
     elapsed
 }
 
-/// MessageQueue duel round (same pattern, ring cells).
+/// `MessageQueue` duel round (same pattern, ring cells).
 fn message_queue_round() -> u128 {
     let cap_cells = PRODUCERS * OPS_PER + 8;
     let ring: &'static [Cell] =
