@@ -48,6 +48,19 @@ Remaining levers (profiled next round): freelist-head caching in
 ClassState (2 of 4 meta round-trips per pop remain), inline alloc path,
 per-call-constant teardown (S1.12).
 
+## Round 2 (head_cache): ATTEMPTED AND REVERTED (2026-12-16)
+
+The freelist-head cache (heap-side head, meta written lazily) broke
+cross-span coherence: frees to non-current spans wrote meta heads while
+allocs popped the cache — divergent chains over the same slots, 5.2 GB
+RSS blowup in the mixed campaign (diagnosed via suite_peak_rss_kb, the
+new counter earning its keep immediately). Reverted to the v0 meta-head
+protocol. A correct cache design needs heap-side heads for ALL spans of
+a class (span-id-keyed), not just the current one — that is S1.12-scale
+work, not a patch. Round 2 closed with no measurement claims (machine
+load variance ±40% made the day's numbers unusable; per PRE-REG v7 the
+comparisons wait for canary-gated pairs).
+
 ## What each fix on the way here was worth (the campaign found them)
 
 1. Metadata self-allocation re-entrancy (ADR-0012): segfault -> MetaVec.
