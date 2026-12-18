@@ -27,6 +27,8 @@
 #![no_std]
 #![deny(unsafe_code)]
 
+extern crate alloc;
+
 mod meta;
 mod raw;
 
@@ -496,10 +498,131 @@ impl<B: BaseAlloc> StAlloc<B> {
 
     }
 
+    /// Free a chain of blocks by address (the remote-free drain path).
+    /// The chain is a LIFO stored in each block's first `usize` bytes;
+    /// `head == usize::MAX` means empty. Layout is trusted from each
+    /// block's span metadata (the span's class is the truth).
+    ///
+    /// # Safety
+    /// Every address on the chain must be a live small-block allocation
+    /// from this allocator (queued exactly once, not double-freed).
+    #[allow(unsafe_code)] // ADR-0011: drives the meta/slot seam
+    pub unsafe fn free_remote_chain(&mut self, head: usize) {
+        let mut addr = head;
+        while addr != usize::MAX {
+            let sp_base = alloc_core::superpage::superpage_base(addr);
+            let idx = alloc_core::superpage::span_index(addr);
+            let Some(sp_ord) = self.superpages.iter().position(|r| r.start() == sp_base) else {
+                break; // not ours: contract violation; stop draining
+            };
+            let Some(region) = self.superpages.get(sp_ord).copied() else {
+                break;
+            };
+            let sp_ptr = region.base_ptr().as_ptr();
+            let ma_ptr = sp_ptr.with_addr(meta_addr(addr));
+            // SAFETY: ma_ptr is the metadata address of a span inside our
+            // live super-page; provenance via sp_ptr.
+            let (state, c, _used, sid) = unsafe { raw::meta_state_class_used(ma_ptr) };
+            if state != SpanState::Active as u32 {
+                break;
+            }
+            let Some(info) = self.spans.get_mut(sid as usize) else {
+                break;
+            };
+            // registry/meta cross-check: the entry must be this span
+            if info.sp as usize != sp_ord || u32::from(info.idx) != u32::try_from(idx).unwrap_or(32) {
+                break;
+            }
+            let Some(c_idx) = usize::try_from(c).ok().filter(|&v| v < CLASS_COUNT) else {
+                break;
+            };
+            let cs = class_size(c_idx);
+            let Some(slot) = addr.checked_sub(info.base).and_then(|off| {
+                if off % cs == 0 && off / cs < SPAN_BYTES / cs {
+                    Some((off / cs) as u32)
+                } else {
+                    None
+                }
+            }) else {
+                break;
+            };
+            let base_ptr = info.base_ptr;
+            // SAFETY: validated live span + slot above; provenance via
+            // the span's own base_ptr.
+            let was_full = unsafe { raw::push_slot(base_ptr, cs, slot) };
+            if was_full {
+                let full = &mut self.classes[c_idx].full;
+                if let Some(p) = full.iter().position(|&s| s == sid) {
+                    // proven bound: p < full.len()
+                    #[allow(clippy::indexing_slicing)]
+                    full.swap_remove(p);
+                }
+                let _ = self.classes[c_idx].available.push(&self.base, sid);
+            }
+            // SAFETY: ma_ptr contract as above.
+            let now_used = unsafe { raw::used_slots(ma_ptr) };
+            if now_used == 0 {
+                if self.classes[c_idx].current == Some(sid) {
+                    self.classes[c_idx].current = None;
+                }
+                for list in [&mut self.classes[c_idx].available, &mut self.classes[c_idx].full] {
+                    if let Some(p) = list.iter().position(|&s| s == sid) {
+                        // proven bound: p < list.len()
+                        #[allow(clippy::indexing_slicing)]
+                        list.swap_remove(p);
+                    }
+                }
+                // SAFETY: resetting a fully-freed span's meta to Free.
+                unsafe {
+                    raw::write_meta(
+                        ma_ptr,
+                        SpanMeta {
+                            state: SpanState::Free as u32,
+                            class_idx: 0,
+                            used_slots: 0,
+                            free_head: END,
+                            reserved: [0; 2],
+                            epoch: 0,
+                        },
+                    );
+                }
+                // proven bound: sp_ord < free_spans.len()
+                #[allow(clippy::indexing_slicing)]
+                // proven bound: sp_ord < free_spans.len()
+                #[allow(clippy::indexing_slicing)]
+                // encode (sp << 8) | idx; metadata OOM here only leaks
+                // the span (its slots are simply never reused)
+                #[allow(clippy::cast_possible_truncation)] // sp < 2^24, idx < 32
+                let _ = self
+                    .free_spans
+                    .push(&self.base, ((sp_ord as u32) << 8) | idx as u32);
+                // invalidate the registry entry (re-carve pushes a new id)
+                info.sp = u32::MAX;
+                info.idx = u8::MAX;
+            }
+            // SAFETY: addr is a live block of this span; its first usize
+            // bytes hold the next chain address.
+            addr = unsafe { ptr::read_unaligned(base_ptr.with_addr(addr).cast::<usize>()) };
+        }
+    }
+
     /// Reserved super-pages (diagnostics).
     #[must_use]
     pub fn superpage_count(&self) -> usize {
         self.superpages.len()
+    }
+
+    /// Starts of all reserved super-pages (registration surface for the
+    /// multithreaded front-end: alloc-mt syncs these into its ownership
+    /// bookkeeping so foreign frees resolve).
+    pub fn superpage_starts(&self) -> alloc::vec::Vec<usize> {
+        self.superpages.iter().map(|r| r.start()).collect()
+    }
+
+    /// Handles of dedicated regions (> one span, direct from base), for
+    /// ownership registration by the multithreaded front-end.
+    pub fn dedicated_regions(&self) -> alloc::vec::Vec<alloc_core::base::Region> {
+        self.dedicated.iter().copied().collect()
     }
 
     /// Registry entries (diagnostics: grows on every re-carve).

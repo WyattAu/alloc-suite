@@ -24,6 +24,8 @@ module_name_repetitions = "allow"
 multiple_crate_versions = "allow"
 
 [dependencies]
+alloc-core = { path = "../alloc-core", default-features = false }
+alloc-st = { path = "../alloc-st", default-features = false, features = ["global"] }
 
 [features]
 default = []

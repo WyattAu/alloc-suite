@@ -16,10 +16,12 @@
 //! message-queue (bounded ring) head-to-head. Both live here, both
 //! loom-verified, before any benchmark decides.
 
-#![no_std]
 #![deny(unsafe_code)]
 
+pub mod heap;
 pub mod remote;
+
+pub use heap::Registry;
 
 #[cfg(feature = "loom")]
 pub(crate) mod sync {
