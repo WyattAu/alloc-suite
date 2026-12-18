@@ -29,6 +29,25 @@ alloc-st vs glibc: ~2.9-5.2x slower per row.
 - The st harness runs `--st-only` by contract (single-threaded
   allocator); MT rows are meaningless for it and excluded.
 
+## G1 optimization rounds (workstation, same pinned conditions)
+
+| workload | mimalloc | alloc-st v0 | **opt1** (O(1) free + class_for + meta routing) |
+|---|---|---|---|
+| churn_st | 30 | 104 | **39** |
+| larson_t1 | 31 | 177 | **80** |
+| serde_churn | 62 | 244 | **93** |
+| sh6bench | 66 | 115 | **72** |
+| vec_matrix | 82 | 115 | **116** |
+| **geomean vs mimalloc** | — | ~2.9× slower | **~1.6× slower** |
+
+opt1 changes: O(1) span resolution (meta-carried sid), O(1) class_for
+(band arithmetic), span pooling, registry recycling, mutex-free dealloc
+routing via meta owner tag.
+
+Remaining levers (profiled next round): freelist-head caching in
+ClassState (2 of 4 meta round-trips per pop remain), inline alloc path,
+per-call-constant teardown (S1.12).
+
 ## What each fix on the way here was worth (the campaign found them)
 
 1. Metadata self-allocation re-entrancy (ADR-0012): segfault -> MetaVec.

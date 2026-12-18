@@ -38,6 +38,9 @@ use alloc_st::StError as AllocError;
 struct HeapSlot<B> {
     engine: UnsafeCell<StAlloc<B>>,
     chain: AtomicUsize,
+    /// Last super-page count seen at sync — bookkeeping lock is taken
+    /// only when the count changes.
+    synced_pages: AtomicUsize,
 }
 
 /// The multithreaded allocator front-end over `MmapBase`.
@@ -70,9 +73,12 @@ impl<B: BaseAlloc> Registry<B> {
         let n = n.max(1);
         let mut heaps = Vec::with_capacity(n);
         for i in 0..n {
+            let mut engine = StAlloc::new(base(i));
+            engine.set_owner_tag(i as u32);
             heaps.push(HeapSlot {
-                engine: UnsafeCell::new(StAlloc::new(base(i))),
+                engine: UnsafeCell::new(engine),
                 chain: AtomicUsize::new(usize::MAX),
+                synced_pages: AtomicUsize::new(0),
             });
         }
         Self {
@@ -133,20 +139,63 @@ impl<B: BaseAlloc> Registry<B> {
             return;
         }
         let addr = ptr.as_ptr().addr();
-        let sp_base = alloc_core::superpage::superpage_base(addr);
 
-        // dedicated region (held by the bookkeeping lock): complete the
-        // free on the owning engine
+        // Fast route: the block's span meta carries the owner tag stamped
+        // at carve (`reserved[1]`). The meta lives in the SAME super-page
+        // allocation as the block (I6), so the live block pointer provides
+        // provenance for the meta read — no locks, no bookkeeping.
+        let meta_ptr = ptr.as_ptr().with_addr(alloc_core::superpage::meta_addr(addr));
+        // SAFETY: meta_addr(addr) is inside the same super-page allocation
+        // as addr; reading 32 B there is in-bounds (I6) — for a dedicated
+        // region the read lands in the region itself and the validation
+        // below will fail, routing to the slow path.
+        let meta = unsafe { ptr::read_unaligned(meta_ptr.cast::<alloc_core::superpage::SpanMeta>()) };
+        if meta.state == alloc_core::superpage::SpanState::Active as u32
+            && (meta.reserved[1] as usize) < self.heaps.len()
+        {
+            let owner = meta.reserved[1] as usize;
+            let mine = self.my_heap();
+            if owner == mine {
+                #[allow(clippy::indexing_slicing)]
+                let slot = &self.heaps[mine];
+                // SAFETY: live local allocation, matching layout.
+                unsafe { (*slot.engine.get()).dealloc(ptr, layout) };
+                return;
+            }
+            // remote: chain-queue to the owner (block's first usize bytes
+            // are ours while allocated; owner frees after read).
+            // SAFETY: addr ≥ 8 bytes (smallest class); provenance = ptr.
+            unsafe { ptr::write_unaligned(ptr.as_ptr().cast::<usize>(), usize::MAX) };
+            #[allow(clippy::indexing_slicing)]
+            let slot = &self.heaps[owner];
+            let mut head = slot.chain.load(Ordering::Acquire);
+            loop {
+                // SAFETY: queue representation; owner frees after read.
+                unsafe { ptr::write_unaligned(ptr.as_ptr().cast::<usize>(), head) };
+                match slot.chain.compare_exchange_weak(
+                    head,
+                    addr,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => return,
+                    Err(now) => head = now,
+                }
+            }
+        }
+
+        // Slow routes: dedicated regions (bookkeeping lock) — a block
+        // whose meta read failed validation; or unregistered (caller
+        // contract violation, dropped).
         let dedicated_free = {
             let mut bk = self
                 .bookkeeping
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            bk.dedicated.iter().position(|(r, _)| r.contains(addr)).and_then(|p| {
+            bk.dedicated.iter().position(|(r, _)| r.contains(addr)).map(|p| {
                 // proven bound: p < dedicated.len()
                 #[allow(clippy::indexing_slicing)]
-                let (region, owner) = bk.dedicated.swap_remove(p);
-                Some((region, owner))
+                bk.dedicated.swap_remove(p)
             })
         };
         if let Some((region, owner)) = dedicated_free {
@@ -158,54 +207,34 @@ impl<B: BaseAlloc> Registry<B> {
             let _ = region;
             return;
         }
+    }
 
-        // super-page block: resolve the owning heap
-        let Some((_, owner)) = self.superowners_for(sp_base) else {
-            return; // not ours: caller contract violation
-        };
-        let mine = self.my_heap();
-        if owner == mine {
-            #[allow(clippy::indexing_slicing)]
-            let slot = &self.heaps[mine];
-            // SAFETY: live local allocation, matching layout.
-            unsafe { (*slot.engine.get()).dealloc(ptr, layout) };
-            return;
-        }
-
-        // remote: chain-write the block (its first usize bytes are ours
-        // while allocated), then CAS it onto the owner's chain head.
-        // SAFETY: addr ≥ 8 bytes (smallest class) inside a live
-        // super-page of ours; provenance carried by `ptr`.
-        unsafe { ptr::write_unaligned(ptr.as_ptr().cast::<usize>(), usize::MAX) };
-        #[allow(clippy::indexing_slicing)]
-        let slot = &self.heaps[owner];
-        let mut head = slot.chain.load(Ordering::Acquire);
-        loop {
-            // SAFETY: addr is a live block being queued; writing the
-            // chain pointer into its first usize bytes is the queue
-            // representation (owner frees it after read).
-            unsafe { ptr::write_unaligned(ptr.as_ptr().cast::<usize>(), head) };
-            match slot.chain.compare_exchange_weak(
-                head,
-                addr,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => return,
-                Err(now) => head = now,
-            }
-        }
+    /// The heap ordinal owning super-page base `sp_base`, if registered.
+    /// Returns a copy: the guard must not escape (E0515).
+    fn superowners_for(&self, sp_base: usize) -> Option<(usize, usize)> {
+        self.bookkeeping
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .superowners
+            .iter()
+            .find(|(start, _)| *start == sp_base)
+            .copied()
     }
 
     /// Sync this heap's engine inventory (super-page starts, dedicated
     /// regions) into the ownership bookkeeping. Registration is rare
-    /// (once per new region); the lock serializes concurrent syncs.
+    /// (once per new region); the lock serializes concurrent syncs and is
+    /// gated on the engine's super-page count (lock-free early-out).
     #[allow(unsafe_code)] // ADR-0011: owner-ordinal engine read
     fn sync(&self, mine: usize) {
         // proven bound: mine < heaps.len()
         #[allow(clippy::indexing_slicing)]
         let slot = &self.heaps[mine];
         // SAFETY: owner-ordinal engine access (single-owner contract).
+        let count = unsafe { (*slot.engine.get()).superpage_count() };
+        if slot.synced_pages.load(Ordering::Acquire) == count {
+            return;
+        }
         let (starts, dedics) = unsafe {
             let e = &mut *slot.engine.get();
             (e.superpage_starts(), e.dedicated_regions())
@@ -224,18 +253,7 @@ impl<B: BaseAlloc> Registry<B> {
                 bk.dedicated.push((r, mine));
             }
         }
-    }
-
-    /// The heap ordinal owning super-page base `sp_base`, if registered.
-    /// Returns a copy: the guard must not escape (E0515).
-    fn superowners_for(&self, sp_base: usize) -> Option<(usize, usize)> {
-        self.bookkeeping
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .superowners
-            .iter()
-            .find(|(start, _)| *start == sp_base)
-            .copied()
+        slot.synced_pages.store(count, Ordering::Release);
     }
 
     /// Owner-side drain: completes queued frees on heap `ordinal`.

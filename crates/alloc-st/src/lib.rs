@@ -107,6 +107,9 @@ struct SpanInfo {
 /// `GlobalStAlloc`. Single-threaded by contract: `&mut self` fast paths.
 #[derive(Debug)]
 pub struct StAlloc<B> {
+    /// Owner tag written into every carved span's meta (`reserved[1]`) —
+    /// lets a multithreaded front-end route frees without locks.
+    owner_tag: core::sync::atomic::AtomicU32,
     base: B,
     /// Reserved super-pages, in reservation order.
     superpages: MetaVec<Region>,
@@ -132,6 +135,7 @@ impl<B: BaseAlloc> StAlloc<B> {
     #[must_use]
     pub const fn new(base: B) -> Self {
         Self {
+            owner_tag: core::sync::atomic::AtomicU32::new(0),
             base,
             superpages: MetaVec::new(),
             free_spans: MetaVec::new(),
@@ -326,6 +330,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         // proven bound: c < CLASS_COUNT ≤ u32::MAX
         #[allow(clippy::cast_possible_truncation)]
         let c32 = c as u32;
+        let owner = self.owner_tag.load(core::sync::atomic::Ordering::Relaxed);
         // SAFETY: base is a freshly carved span (meta written below
         // marks it Active only after the chain is built) — writes land
         // in allocator-owned free slots; provenance via sp_ptr.
@@ -341,7 +346,7 @@ impl<B: BaseAlloc> StAlloc<B> {
                     class_idx: c32,
                     used_slots: 0,
                     free_head: 0,
-                    reserved: [0; 2],
+                    reserved: [sid, owner],
                     epoch: 0,
                 },
             );
@@ -604,6 +609,13 @@ impl<B: BaseAlloc> StAlloc<B> {
             // bytes hold the next chain address.
             addr = unsafe { ptr::read_unaligned(base_ptr.with_addr(addr).cast::<usize>()) };
         }
+    }
+
+    /// Set the owner tag stamped into every subsequently carved span's
+    /// meta (`reserved[1]`) — the multithreaded front-end's lock-free
+    /// free-routing key.
+    pub fn set_owner_tag(&self, tag: u32) {
+        self.owner_tag.store(tag, core::sync::atomic::Ordering::Relaxed);
     }
 
     /// Reserved super-pages (diagnostics).
