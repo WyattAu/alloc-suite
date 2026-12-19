@@ -25,6 +25,7 @@ jobs:
       tier: a
       all-features: true
       miri: true
+      miri-flags: "-Zmiri-disable-isolation" # fixture tests open files under miri
       machete: true
       coverage-test-threads: "4"
   # Model-checking gate (A3): the cfg(kani) harnesses in alloc-core
