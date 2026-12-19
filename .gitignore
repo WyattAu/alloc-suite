@@ -1,3 +1,3 @@
 /target
-Cargo.lock
+# Cargo.lock IS committed: CI runs --locked and cargo vet --locked need it in-tree (tier-A gate matrix)
 results/
