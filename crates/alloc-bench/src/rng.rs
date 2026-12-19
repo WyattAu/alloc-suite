@@ -58,8 +58,12 @@ mod tests {
     fn seed_changes_stream() {
         let mut a = SplitMix64::new(1);
         let mut b = SplitMix64::new(2);
-        let av: u64 = (0..16).map(|_| a.next_u64()).sum();
-        let bv: u64 = (0..16).map(|_| b.next_u64()).sum();
+        // wrapping fold: the raw stream values sum past u64::MAX and a
+        // plain `.sum()` would panic under debug overflow checks
+        // (miri/CI found this — profile-dependent test results are a
+        // test bug, not an engine signal)
+        let av = (0..16).fold(0u64, |acc, _| acc.wrapping_add(a.next_u64()));
+        let bv = (0..16).fold(0u64, |acc, _| acc.wrapping_add(b.next_u64()));
         assert_ne!(av, bv);
     }
 
