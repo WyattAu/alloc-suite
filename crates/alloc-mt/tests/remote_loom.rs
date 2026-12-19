@@ -118,3 +118,38 @@ fn message_queue_fifo_with_two_producers_one_consumer() {
         assert!(q.try_pop().is_none());
     });
 }
+
+#[test]
+fn message_queue_full_boundary_two_producers_cap4() {
+    // Boundary-fidelity model: at cap 4 the full-cell diff is `1 - 4`,
+    // which the original `== -1` check missed (livelock). Pin: exactly
+    // `cap` of the 6 attempts succeed under every interleaving, failures
+    // return false (never spin), and the drain recovers a subset with
+    // no duplicates. Run cost stays bounded (cap 4, 2 threads).
+    loom::model(|| {
+        let cells: &'static [Cell] =
+            Box::leak((0..4).map(Cell::new).collect::<Vec<_>>().into_boxed_slice());
+        let q = Arc::new(MessageQueue::new(cells));
+
+        let (q1, q2) = (q.clone(), q.clone());
+        let p1 = loom::thread::spawn(move || (q1.try_push(1), q1.try_push(2), q1.try_push(3)));
+        let p2 = loom::thread::spawn(move || (q2.try_push(4), q2.try_push(5), q2.try_push(6)));
+        let (r1, r2) = (p1.join().unwrap(), p2.join().unwrap());
+
+        let pushed: Vec<bool> = [r1.0, r1.1, r1.2, r2.0, r2.1, r2.2].to_vec();
+        assert_eq!(
+            pushed.iter().filter(|&&ok| ok).count(),
+            4,
+            "exactly cap pushes succeed under every interleaving"
+        );
+        // drain: no duplicates, at most 4 items, all from {1..=6}
+        let mut seen = [false; 7];
+        let mut count = 0;
+        while let Some(v) = q.try_pop() {
+            assert!(!seen[v], "no duplicates");
+            seen[v] = true;
+            count += 1;
+        }
+        assert_eq!(count, 4, "every successful push is recovered");
+    });
+}

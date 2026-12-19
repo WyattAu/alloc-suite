@@ -134,11 +134,13 @@ impl<'a> MessageQueue<'a> {
         Self { cells, enqueue: AtomicUsize::new(0), dequeue: AtomicUsize::new(0) }
     }
 
-    /// Usable capacity (largest pow2 ≤ `cells.len()`).
+    /// Usable capacity (largest pow2 ≤ `cells.len()`; minimum 2). A
+    /// 1-cell ring is degenerate — at cap 1 the writable ticket aliases
+    /// the published sequence — and reports capacity 0.
     #[must_use]
     pub fn capacity(&self) -> usize {
         let n = self.cells.len();
-        if n == 0 {
+        if n < 2 {
             0
         } else {
             1usize << (usize::BITS - 1 - n.leading_zeros())
@@ -158,12 +160,16 @@ impl<'a> MessageQueue<'a> {
                 return false;
             };
             let seq = cell.seq.load(Ordering::Acquire);
-            let lag = seq.wrapping_sub(pos);
-            if lag == usize::MAX {
-                // seq < pos: the slot still belongs to an older lap → full
+            // Signed Vyukov difference: negative ⇒ the slot still belongs
+            // to an older lap → full. The full diff is `1 - m*cap` for
+            // lap m ≥ 1, so a bare `== -1` check only works at cap 2 and
+            // livelocks every larger ring (found 2026-12-19, mq_probe).
+            let lag = seq.wrapping_sub(pos) as isize;
+            if lag < 0 {
                 return false;
             }
             if lag != 0 {
+                // stale ticket snapshot: another producer claimed it
                 pos = self.enqueue.load(Ordering::Relaxed);
                 continue;
             }
@@ -195,8 +201,11 @@ impl<'a> MessageQueue<'a> {
         loop {
             let cell = self.cells.get(pos & mask)?;
             let seq = cell.seq.load(Ordering::Acquire);
-            let lag = seq.wrapping_sub(pos.wrapping_add(1));
-            if lag == usize::MAX {
+            // Signed Vyukov difference (see try_push): negative ⇒ not
+            // published for this ticket yet → empty. Robust for every
+            // lap/capacity, not just the `== -1` lap-boundary case.
+            let lag = seq.wrapping_sub(pos.wrapping_add(1)) as isize;
+            if lag < 0 {
                 // not yet published → empty
                 return None;
             }
