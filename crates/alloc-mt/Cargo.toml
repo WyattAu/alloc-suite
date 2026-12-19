@@ -24,13 +24,16 @@ module_name_repetitions = "allow"
 multiple_crate_versions = "allow"
 
 [dependencies]
+loom = { version = "0.7", optional = true }
 alloc-core = { path = "../alloc-core", default-features = false }
 alloc-st = { path = "../alloc-st", default-features = false, features = ["global"] }
 
 [features]
 default = []
+# Activates the loom dev-dependency for cfg(loom)-gated code; models run
+# with BOTH the feature and RUSTFLAGS="--cfg loom" (ds-mpmc pattern).
+loom = ["dep:loom"]
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 
-[dev-dependencies]
-loom = "0.7"
+loom = { version = "0.7", optional = true }

@@ -280,6 +280,7 @@ Own: workstation (x86_64), hosting01 (32t/39G, ≤32G heaps). Therefore:
 
 ### Next actions (updated 2026-12-15, post-S1.01 session)
 
+- **CI gate debt (filed 2026-12-19, the tier-A matrix working as designed)**: coverage 80.01% vs the 90% tier-A gate — weakest: alloc-mt/remote.rs 61.8% (queue full/empty/lap branches), alloc-st/lib.rs 80.0% (dealloc error + dedicated paths), alloc-mt/heap.rs 77.2% (registry rebalance paths), alloc-core staticbase 77.4%/mmap 79.3% (error + release paths). Unit: write the missing branch tests per file; no threshold weakening, no coverage-exclude (nothing here cannot run on a runner).
 - DONE: alloc-bench v1 (9 workloads, runner, canary, bench-hub wiring); PRE-REG v5 scope split (suite v1 = 9, suite v2 = S1.02); ADR-0000; alloc-core v0 substrate (classes, super-page geometry, meta addressing, 8-variant invariant table, both wasm targets build-only).
 - Nightly (autonomous): host01 `g0-st.timer` 04:00 GMT; workstation `g0-ws.timer` 04:10 local (ST + MT passes). G0 stamps when ST evidence passes canary on both hosts.
 - Next session: read nightly results → if PASS, stamp G0 in CAMPAIGN-G0 + roadmap §7; alloc-core: kani wrapping of invariant assertions (S1.04 prep), then alloc-st's span carving atop the seam (S1.09 moved up per ADR-0000 while G0 evidence collects).
