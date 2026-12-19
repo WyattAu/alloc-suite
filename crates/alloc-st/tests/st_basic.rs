@@ -7,6 +7,7 @@
 
 // Test ergonomics: expect is the assertion mechanism in tests.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::cast_possible_truncation)] // pattern indices are small
 // NOTE: these tests drive StaticBase directly (no global wrapper). If a
 // future test installs GlobalStAlloc, the suite MUST run with
 // --test-threads=1: the global allocator is single-threaded by contract
@@ -148,6 +149,96 @@ fn dedicated_spans_recycle_without_growth() {
         "dedicated spans must recycle, not grow: {} superpages",
         heap.superpage_count()
     );
+}
+
+#[test]
+fn available_spans_are_consumed_not_accumulated() {
+    // ADR-0013 regression (defect 2): `available` was push-only —
+    // alloc always carved fresh spans while freed-but-not-empty spans
+    // sat on the available list forever. Fill a span (4096 B class =
+    // 16 slots/span), retire it via frees, re-alloc, and confirm the
+    // allocator never reserves a second super-page.
+    let mut heap = heap();
+    let l = layout(4096, 8);
+    let mut blocks = Vec::new();
+    for _ in 0..16 {
+        blocks.push(heap.alloc(l).expect("alloc in fresh span"));
+    }
+    // one more allocation must carve a second span (first is full)
+    let extra = heap.alloc(l).expect("alloc second span");
+    // free every block of the first span -> span retires to free_spans
+    for b in blocks.drain(..) {
+        // SAFETY: live block, freed exactly once
+        unsafe { heap.dealloc(b, l) };
+    }
+    // alloc again: the recycled span serves — no new super-page
+    let b1 = heap.alloc(l).expect("alloc from recycled span");
+    assert_eq!(heap.superpage_count(), 1, "no growth after recycle");
+    // free the extra + b1: both spans become empty -> retire
+    // SAFETY: live blocks, freed exactly once
+    unsafe { heap.dealloc(extra, l) };
+    unsafe { heap.dealloc(b1, l) };
+    let b2 = heap.alloc(l).expect("alloc after full drain");
+    assert_eq!(heap.superpage_count(), 1, "recycle stays bounded");
+    // SAFETY: live block
+    unsafe { heap.dealloc(b2, l) };
+}
+
+#[test]
+fn remote_partial_free_keeps_live_blocks_usable() {
+    // ADR-0013 regression (defect 1): retirement read the never-
+    // maintained meta used_slots, so a remote chain landing on a span
+    // with live blocks could retire it mid-use. Chain-free only SOME
+    // blocks of a span; the live rest must stay alloc-consistent.
+    let mut heap = heap();
+    let l = layout(4096, 8);
+    let mut blocks = Vec::new();
+    for _ in 0..16 {
+        blocks.push(heap.alloc(l).expect("alloc"));
+    }
+    // write a pattern into the blocks kept live
+    for (i, b) in blocks.iter().enumerate() {
+        // SAFETY: live block
+        unsafe { b.as_ptr().write_bytes(i as u8 + 1, 8) };
+    }
+    // remote-free the first 6 blocks as an address chain
+    let mut chain = usize::MAX;
+    for b in blocks.iter().take(6) {
+        let addr = b.as_ptr().addr();
+        ptr_write_next(addr, chain); // queue exactly once (live block)
+        chain = addr;
+    }
+    // SAFETY: chain holds 6 live blocks queued exactly once
+    unsafe { heap.free_remote_chain(chain) };
+    // the 10 live blocks still hold their patterns (span NOT retired);
+    // fills were i+1 for block index i (i.e. 7..=16 for blocks 6..16)
+    for (i, b) in blocks.iter().skip(6).enumerate() {
+        // SAFETY: live block, first byte readable
+        let got = unsafe { *b.as_ptr() };
+        assert_eq!(got, (i + 6) as u8 + 1, "live block {} intact after remote partial free", i + 6);
+    }
+    // freeing the remaining 10 locally empties the span -> retire
+    for b in blocks.iter().skip(6) {
+        // SAFETY: live block, freed exactly once
+        unsafe { heap.dealloc(*b, l) };
+    }
+    // span recycled: same capacity available again, one super-page
+    let mut again = Vec::new();
+    for _ in 0..16 {
+        again.push(heap.alloc(l).expect("alloc from recycled span"));
+    }
+    assert_eq!(heap.superpage_count(), 1, "span recycled after mixed free");
+    for b in again.drain(..) {
+        // SAFETY: live block
+        unsafe { heap.dealloc(b, l) };
+    }
+}
+
+/// Write a chain next-pointer into a block's first usize bytes (the
+/// remote-free chain convention, `usize::MAX` = end).
+fn ptr_write_next(addr: usize, next: usize) {
+    // SAFETY: addr is a live 4096-byte block owned by the test
+    unsafe { (addr as *mut usize).write_unaligned(next) };
 }
 
 #[test]

@@ -7,6 +7,9 @@
 //! 2026-12-19 by the single-threaded `mq_probe`; lesson recorded in
 //! ROADMAP §12: loom models must exercise boundaries at cap ≥ 4).
 
+// Test ergonomics: expect/unwrap are the assertion mechanism in tests.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
 use alloc_mt::remote::{Cell, MessageQueue};
 
 fn ring(n: usize) -> MessageQueue<'static> {
@@ -104,7 +107,9 @@ fn interleaved_push_pop_never_exceeds_capacity() {
         drained.push(v);
     }
     assert_eq!(drained.len(), next, "no loss");
-    let sorted = drained.clone();
-    sorted.iter().copied().min().unwrap();
-    assert_eq!(drained.iter().copied().sum::<usize>(), (0..next).sum::<usize>(), "no dups/loss");
+    assert_eq!(
+        drained.iter().copied().sum::<usize>(),
+        (0..next).sum::<usize>(),
+        "no dups/loss"
+    );
 }

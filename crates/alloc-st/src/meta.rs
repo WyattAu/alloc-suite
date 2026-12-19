@@ -149,12 +149,12 @@ impl<T: Copy> MetaVec<T> {
     }
 
     /// First index matching `f`.
-    pub fn position(&self, mut f: impl FnMut(&T) -> bool) -> Option<usize> {
+    pub fn position(&self, f: impl FnMut(&T) -> bool) -> Option<usize> {
         self.as_slice().iter().position(f)
     }
 
     /// Last index matching `f`.
-    pub fn rposition(&self, mut f: impl FnMut(&T) -> bool) -> Option<usize> {
+    pub fn rposition(&self, f: impl FnMut(&T) -> bool) -> Option<usize> {
         self.as_slice().iter().rposition(f)
     }
 

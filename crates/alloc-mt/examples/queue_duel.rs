@@ -66,7 +66,10 @@ fn owner_queue_round() -> u128 {
 
 /// `MessageQueue` duel round (same pattern, ring cells).
 fn message_queue_round() -> u128 {
-    let cap_cells = PRODUCERS * OPS_PER + 8;
+    // exact pow2 >= total pushes: capacity() rounds the slice down to
+    // the largest pow2, and the harness spins on try_push failures
+    // (a full ring must never be reachable here)
+    let cap_cells = 1usize << 21;
     let ring: &'static [Cell] =
         Box::leak((0..cap_cells).map(Cell::new).collect::<Vec<_>>().into_boxed_slice());
     let q = Arc::new(MessageQueue::new(ring));

@@ -164,6 +164,7 @@ impl<'a> MessageQueue<'a> {
             // to an older lap → full. The full diff is `1 - m*cap` for
             // lap m ≥ 1, so a bare `== -1` check only works at cap 2 and
             // livelocks every larger ring (found 2026-12-19, mq_probe).
+            #[allow(clippy::cast_possible_wrap)] // intentional: signed Vyukov diff
             let lag = seq.wrapping_sub(pos) as isize;
             if lag < 0 {
                 return false;
@@ -204,6 +205,7 @@ impl<'a> MessageQueue<'a> {
             // Signed Vyukov difference (see try_push): negative ⇒ not
             // published for this ticket yet → empty. Robust for every
             // lap/capacity, not just the `== -1` lap-boundary case.
+            #[allow(clippy::cast_possible_wrap)] // intentional: signed Vyukov diff
             let lag = seq.wrapping_sub(pos.wrapping_add(1)) as isize;
             if lag < 0 {
                 // not yet published → empty

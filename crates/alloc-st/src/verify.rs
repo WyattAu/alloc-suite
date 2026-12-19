@@ -7,8 +7,9 @@
 //! - K6 chain coverage: for any class size in {8, 16} the chain built by
 //!   `carve_span_freelist` visits every slot in `0..slots` exactly once
 //!   and terminates at END.
-//! - K7 pop/push balance: N pops then N pushes restore the head to its
-//!   initial value and the used count to zero.
+//! - K7 pop/push balance (ADR-0013): the heap-side pop/push protocol —
+//!   N pops then N pushes restore the heap-side head exactly, keep the
+//!   used count in 0..=slots, and never touch meta.
 //!
 //! Bounds: a 256-byte backing window (32 slots at cs=8, 16 at cs=16);
 //! chain walks unroll to ≤ 32 steps (unwind 40).
@@ -55,5 +56,59 @@ mod verify {
             i += 1;
         }
         assert!(steps == slots, "exactly slots nodes (no cycle)");
+    }
+
+    /// K7 (ADR-0013): heap-side pop/push balance. The engine's alloc
+    /// path pops `heads[sid]` reading the next index from the slot; the
+    /// free path writes the slot and updates `heads[sid]`. N symbolic
+    /// pops then the same blocks pushed in reverse must restore the
+    /// head and the live counter exactly. This is the whole slot-seam
+    /// contract after ADR-0013: meta plays no role in the freelist.
+    #[kani::proof]
+    #[kani::unwind(48)]
+    fn k7_heap_side_pop_push_balance() {
+        let cs: usize = if kani::any() { 8 } else { 16 };
+        let slots = WINDOW / cs;
+        let buf: [u8; WINDOW] = kani::any();
+        let base = buf.as_ptr().cast::<u8>() as *mut u8;
+        // SAFETY: writes stay inside the kani-modeled array (chain
+        // values < slots, strides < WINDOW).
+        unsafe { raw::carve_span_freelist(base, cs, slots) };
+        let mut head: u32 = 0; // heap-side heads[sid]
+        let mut used: u32 = 0; // heap-side used[sid]
+        let mut popped: [u32; 32] = [0; 32];
+        let want: usize = kani::any();
+        kani::assume(want <= slots);
+        // alloc protocol: pop head, read next from the slot
+        let mut n = 0usize;
+        while n < want {
+            assert!(head != raw::END, "chain serves `slots` pops");
+            assert!(head as usize * cs < WINDOW, "head inside the span");
+            assert!(used < slots as u32, "live count bounded");
+            let at = base.addr() + head as usize * cs;
+            // SAFETY: at inside the window (asserted above).
+            let next = unsafe { core::ptr::read_unaligned(at as *const u32) };
+            popped[n] = head;
+            head = next;
+            used += 1;
+            n += 1;
+        }
+        assert!(used == want as u32, "used tracks pops exactly");
+        // free protocol: write slot pointing at the old head, update
+        // the heap-side head, decrement the live counter
+        while n > 0 {
+            n -= 1;
+            let slot = popped[n];
+            assert!(slot as usize * cs < WINDOW, "slot inside the span");
+            let at = base.addr() + slot as usize * cs;
+            // SAFETY: at inside the window (asserted above).
+            unsafe {
+                core::ptr::write_unaligned(at as *mut u32, head);
+            }
+            head = slot;
+            used -= 1;
+        }
+        assert!(head == 0, "round trip restores the chain head");
+        assert!(used == 0, "live count returns to empty");
     }
 }

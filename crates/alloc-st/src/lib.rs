@@ -78,19 +78,11 @@ struct ClassState {
     available: MetaVec<u32>,
     /// Spans whose freelist is empty.
     full: MetaVec<u32>,
-    /// Cached freelist head of the current span (G1 lever: one chain
-    /// read per pop, no meta round-trip). END = stale.
-    head_cache: u32,
 }
 
 impl ClassState {
     const fn new() -> Self {
-        Self {
-            current: None,
-            available: MetaVec::new(),
-            full: MetaVec::new(),
-            head_cache: END,
-        }
+        Self { current: None, available: MetaVec::new(), full: MetaVec::new() }
     }
 }
 
@@ -127,6 +119,14 @@ pub struct StAlloc<B> {
     free_spans: MetaVec<u32>,
     /// Global span registry; span id = index here.
     spans: MetaVec<SpanInfo>,
+    /// Heap-side freelist head per span id (ADR-0013): `heads[sid]` is
+    /// the single truth for span `sid`'s chain — no meta round-trips.
+    /// Index-parallel to `spans`. END = empty chain.
+    heads: MetaVec<u32>,
+    /// Heap-side live-block count per span id (ADR-0013): exact
+    /// emptiness for retirement, replacing the never-maintained meta
+    /// `used_slots`. Index-parallel to `spans`.
+    used: MetaVec<u32>,
     /// Per-class span lists.
     classes: [ClassState; CLASS_COUNT],
     /// Dedicated large regions (> one span, direct from base).
@@ -150,6 +150,8 @@ impl<B: BaseAlloc> StAlloc<B> {
             superpages: MetaVec::new(),
             free_spans: MetaVec::new(),
             spans: MetaVec::new(),
+            heads: MetaVec::new(),
+            used: MetaVec::new(),
             classes: [const { ClassState::new() }; CLASS_COUNT],
             dedicated: MetaVec::new(),
             dedicated_spans: MetaVec::new(),
@@ -217,30 +219,45 @@ impl<B: BaseAlloc> StAlloc<B> {
     #[allow(unsafe_code)] // ADR-0011: drives the slot seam
     #[allow(clippy::indexing_slicing)] // c < CLASS_COUNT by class_for (I2)
     fn alloc_small(&mut self, c: usize) -> Result<NonNull<u8>, StError> {
-        // ensure a live current span
+        // ensure a live current span: consume an available span first
+        // (ADR-0013 fix — `available` was previously push-only, so spans
+        // accumulated there while fresh carves drained `free_spans`)
         if self.classes[c].current.is_none() {
-            let (sp, idx) = self.take_free_span()?;
-            let sid = self.init_span(sp, idx, c)?;
+            let sid = if let Some(s) = self.classes[c].available.pop() {
+                s
+            } else {
+                let (sp, idx) = self.take_free_span()?;
+                self.init_span(sp, idx, c)?
+            };
             self.classes[c].current = Some(sid);
-            self.load_head(c, sid);
         }
         loop {
-            let head = self.classes[c].head_cache;
+            let Some(sid) = self.classes[c].current else {
+                return Err(StError::Oom);
+            };
+            // K7 executable oracle: registry-parallel vectors cohere.
+            debug_assert_eq!(self.heads.len(), self.spans.len());
+            debug_assert_eq!(self.used.len(), self.spans.len());
+            let Some(info) = self.spans.get(sid as usize).copied() else {
+                return Err(StError::Oom);
+            };
+            // ADR-0013: heads[sid] is the single heap-side head.
+            let head = self.heads.get(sid as usize).copied().unwrap_or(END);
             if head != END {
-                let Some(sid) = self.classes[c].current else {
-                    return Err(StError::Oom);
-                };
-                let Some(info) = self.spans.get(sid as usize).copied() else {
-                    return Err(StError::Oom);
-                };
                 let cs = class_size(c);
-                let slot_addr = info.base + head as usize * cs;
-                // SAFETY: slot_addr inside the live span; chain written at
-                // carve/push; provenance via base_ptr.
+                // SAFETY: head < slots (freelist construction); slot
+                // inside the live span; provenance via base_ptr.
                 let next = unsafe {
-                    ptr::read_unaligned(info.base_ptr.with_addr(slot_addr).cast::<u32>())
+                    ptr::read_unaligned(
+                        info.base_ptr.with_addr(info.base + head as usize * cs).cast::<u32>(),
+                    )
                 };
-                self.classes[c].head_cache = next;
+                if let Some(h) = self.heads.get_mut(sid as usize) {
+                    *h = next;
+                }
+                if let Some(u) = self.used.get_mut(sid as usize) {
+                    *u = u.saturating_add(1);
+                }
                 #[allow(clippy::cast_possible_truncation)] // head < slots ≤ 16k
                 let addr = info.base + head as usize * cs;
                 // SAFETY: addr inside the span; provenance via with_addr
@@ -248,32 +265,37 @@ impl<B: BaseAlloc> StAlloc<B> {
                 #[allow(unsafe_code)] // ADR-0011: address from own registry
                 return Ok(unsafe { NonNull::new_unchecked(info.base_ptr.with_addr(addr)) });
             }
-            // cache exhausted: retire the span to the full list, then pick
-            // the next span (available or fresh carve) and continue
+            // chain exhausted: retire the span to the full list, then
+            // pick the next span (available or fresh carve) and continue
             if let Some(sid) = self.classes[c].current.take() {
                 self.classes[c].full.push(&self.base, sid)?;
             }
-            let (sp, idx) = self.take_free_span()?;
-            let sid = self.init_span(sp, idx, c)?;
+            let sid = if let Some(s) = self.classes[c].available.pop() {
+                s
+            } else {
+                let (sp, idx) = self.take_free_span()?;
+                self.init_span(sp, idx, c)?
+            };
             self.classes[c].current = Some(sid);
-            self.load_head(c, sid);
         }
     }
 
-    /// Load the current span's freelist head into the class cache (one
-    /// meta read per span transition, not per pop).
-    #[allow(unsafe_code)] // ADR-0011: meta head read
-    #[allow(clippy::indexing_slicing)] // c < CLASS_COUNT by construction
-    fn load_head(&mut self, c: usize, sid: u32) {
-        let Some(base_ptr) = self.spans.get(sid as usize).map(|i| i.base_ptr) else {
-            self.classes[c].head_cache = END;
-            return;
-        };
-        // SAFETY: head field of a live span (meta_addr contract).
-        let head = unsafe { raw::read_free_head(base_ptr) };
-        self.classes[c].head_cache = head;
+    /// Register a carved span in the registry together with its
+    /// heap-side head and live count (ADR-0013: `heads`/`used` are
+    /// index-parallel to `spans`; either all three land or none does).
+    fn register_span(&mut self, info: SpanInfo, head: u32, used: u32) -> Result<u32, StError> {
+        self.heads.push(&self.base, head)?;
+        self.used.push(&self.base, used)?;
+        let res = self.spans.push(&self.base, info);
+        if res.is_err() {
+            self.heads.pop();
+            self.used.pop();
+            return Err(StError::Oom);
+        }
+        // proven bound: registry length fits u32 (checked at push)
+        #[allow(clippy::cast_possible_truncation)]
+        Ok((self.spans.len() - 1) as u32)
     }
-
 
     /// Acquire a free span `(superpage, span index)`, reserving a new
     /// super-page when needed. Free spans are encoded `(sp << 8) | idx`
@@ -297,8 +319,7 @@ impl<B: BaseAlloc> StAlloc<B> {
     }
 
     /// Carve a dedicated span: serves exactly one object, so no freelist
-    /// chain is built (a full class-0 chain would be ~8k wasted writes
-    /// per span). Meta marks it Active with an empty chain.
+    /// chain is built. Meta marks it Active with an empty chain.
     #[allow(unsafe_code)] // ADR-0011: meta write on fresh span
     fn carve_span_dedicated(&mut self) -> Result<u32, StError> {
         let (sp, idx) = self.take_free_span()?;
@@ -307,10 +328,16 @@ impl<B: BaseAlloc> StAlloc<B> {
             return Err(StError::Oom);
         };
         let (base, sp_ptr) = (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr());
-        #[allow(clippy::cast_possible_truncation)] // registry ≤ u32::MAX
-        let sid = u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?;
         #[allow(clippy::cast_possible_truncation)] // idx < 32
         let idx8 = idx as u8;
+        // Registry id chosen before the meta write (same resolution
+        // rule as init_span: meta reserved[0] must name the id that the
+        // registry actually uses).
+        let dead = self.dead_sids.pop();
+        let sid = match dead {
+            Some(d) => d,
+            None => u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?,
+        };
         unsafe {
             raw::write_meta(
                 sp_ptr.with_addr(meta_addr(base)),
@@ -318,8 +345,8 @@ impl<B: BaseAlloc> StAlloc<B> {
                     state: SpanState::Active as u32,
                     class_idx: 0,
                     used_slots: 1,
+                    // vestigial (ADR-0013); dedicated spans have no chain
                     free_head: END,
-                    // registry id for O(1) free resolution
                     reserved: [sid, 0],
                     epoch: 0,
                 },
@@ -330,16 +357,23 @@ impl<B: BaseAlloc> StAlloc<B> {
             base_ptr: sp_ptr.with_addr(base),
             sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
             idx: idx8,
-            dedicated: false,
+            dedicated: true,
         };
-        if let Some(dead) = self.dead_sids.pop() {
-            if let Some(entry) = self.spans.get_mut(dead as usize) {
-                *entry = info;
-                return Ok(dead);
+        if let Some(d) = dead {
+            if self.spans.get_mut(d as usize).is_some() {
+                if let Some(entry) = self.spans.get_mut(d as usize) {
+                    *entry = info;
+                }
+                if let Some(h) = self.heads.get_mut(d as usize) {
+                    *h = END; // dedicated: no chain
+                }
+                if let Some(u) = self.used.get_mut(d as usize) {
+                    *u = 1; // the span itself is the one live block
+                }
+                return Ok(d);
             }
         }
-        self.spans.push(&self.base, info)?;
-        Ok(sid)
+        self.register_span(info, END, 1)
     }
 
     /// Turn super-page `sp`'s span `idx` into a live span for class `c`.
@@ -353,8 +387,6 @@ impl<B: BaseAlloc> StAlloc<B> {
         let (base, sp_ptr) = (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr());
         #[allow(clippy::cast_possible_truncation)] // idx < 32
         let idx8 = idx as u8;
-        #[allow(clippy::cast_possible_truncation)] // registry ≤ u32::MAX
-        let sid = u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?;
         let cs = class_size(c);
         let slots = SPAN_BYTES / cs;
         // proven bound: c < CLASS_COUNT ≤ u32::MAX
@@ -365,6 +397,15 @@ impl<B: BaseAlloc> StAlloc<B> {
         // marks it Active only after the chain is built) — writes land
         // in allocator-owned free slots; provenance via sp_ptr.
         unsafe { raw::carve_span_freelist(sp_ptr.with_addr(base), cs, slots) };
+        // Registry id: reuse an invalidated entry when parked. The id is
+        // chosen BEFORE the meta write (ADR-0013 fix: a reused id with a
+        // meta stamp of `spans.len()` would resolve deallocs to the
+        // wrong/absent registry entry).
+        let dead = self.dead_sids.pop();
+        let sid = match dead {
+            Some(d) => d,
+            None => u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?,
+        };
         // SAFETY: meta for span idx lives at super_base + idx*32 (I6) —
         // NOT at the span base (that is slot 0); derived via with_addr
         // from the super-page pointer.
@@ -375,7 +416,9 @@ impl<B: BaseAlloc> StAlloc<B> {
                     state: SpanState::Active as u32,
                     class_idx: c32,
                     used_slots: 0,
-                    free_head: 0,
+                    // vestigial (ADR-0013): heap-side heads[sid] is the
+                    // single freelist truth; meta free_head is never read
+                    free_head: END,
                     reserved: [sid, owner],
                     epoch: 0,
                 },
@@ -388,14 +431,23 @@ impl<B: BaseAlloc> StAlloc<B> {
             idx: idx8,
             dedicated: false,
         };
-        if let Some(dead) = self.dead_sids.pop() {
-            if let Some(entry) = self.spans.get_mut(dead as usize) {
-                *entry = info;
-                return Ok(dead);
+        if let Some(d) = dead {
+            // reuse: overwrite the registry entry + heap-side vectors
+            // (no length change; all three stays index-parallel)
+            if self.spans.get_mut(d as usize).is_some() {
+                if let Some(entry) = self.spans.get_mut(d as usize) {
+                    *entry = info;
+                }
+                if let Some(h) = self.heads.get_mut(d as usize) {
+                    *h = 0; // fresh chain: carve built slot 0 → 1 → END
+                }
+                if let Some(u) = self.used.get_mut(d as usize) {
+                    *u = 0;
+                }
+                return Ok(d);
             }
         }
-        self.spans.push(&self.base, info)?;
-        Ok(sid)
+        self.register_span(info, 0, 0)
     }
 
     /// Dedicated path for large/over-aligned requests. Sizes ≤ one span
@@ -464,6 +516,13 @@ impl<B: BaseAlloc> StAlloc<B> {
             info.sp = u32::MAX;
             info.idx = u8::MAX;
         }
+        // ADR-0013: heap-side vectors reset with the entry
+        if let Some(h) = self.heads.get_mut(sid as usize) {
+            *h = END;
+        }
+        if let Some(u) = self.used.get_mut(sid as usize) {
+            *u = 0;
+        }
         let _ = self.dead_sids.push(&self.base, sid);
         true
     }
@@ -486,7 +545,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         // super-page of ours (sp matched above); provenance via with_addr
         // from the super-page pointer.
         // span id comes from the meta (written at carve): O(1) resolution
-        let (state, c, used, sid) = unsafe { raw::meta_state_class_used(ma_ptr) };
+        let (state, c, _used, sid) = unsafe { raw::meta_state_class_used(ma_ptr) };
         if c as usize >= CLASS_COUNT || state != SpanState::Active as u32 {
             return;
         }
@@ -499,6 +558,11 @@ impl<B: BaseAlloc> StAlloc<B> {
         let Some(info) = self.spans.get(sid as usize).copied() else {
             return;
         };
+        // registry/meta cross-check: the entry must be this span (the
+        // meta sid drives resolution; a mismatch is a contract violation)
+        if info.sp as usize != sp || info.idx as usize != idx {
+            return;
+        }
         let (base, base_ptr) = (info.base, info.base_ptr);
         // Diagnostic with full values by design (assert keeps them).
         assert!(
@@ -513,38 +577,93 @@ impl<B: BaseAlloc> StAlloc<B> {
         }
         #[allow(clippy::cast_possible_truncation)] // slot < slots/span ≤ 16k
         let slot32 = slot as u32;
-        // Cache-coherent push: the current span's head lives in
-        // head_cache (single writer: the owner thread); other spans'
-        // heads live in their meta.
-        let was_full = if self.classes[c].current == Some(sid) {
-            let prev = self.classes[c].head_cache;
-            // SAFETY: slot inside the live span; provenance via base_ptr.
-            unsafe {
-                ptr::write_unaligned(
-                    base_ptr.with_addr(info.base + slot as usize * cs).cast::<u32>(),
-                    prev,
-                );
-            }
-            self.classes[c].head_cache = slot32;
-            prev == END
-        } else {
-            // SAFETY: slot inside the live span; provenance via base_ptr.
-            unsafe { raw::push_meta_slot(base_ptr, cs, slot32) }
-            false
-        };
-        if was_full {
-            let full = &mut self.classes[c].full;
-            if let Some(p) = full.iter().position(|&s| s == sid) {
+        if info.dedicated {
+            // dedicated span: the block IS the span; whole-span return
+            let _ = self.dealloc_dedicated_span(sp, idx, sp_ptr);
+            return;
+        }
+        // K7 executable oracle: registry-parallel vectors cohere.
+        debug_assert_eq!(self.heads.len(), self.spans.len());
+        debug_assert_eq!(self.used.len(), self.spans.len());
+        // ADR-0013 push: heads[sid] is the single heap-side head; no
+        // meta round-trip. used[sid] counts live blocks exactly — the
+        // old meta used_slots was never maintained on local frees.
+        let prev = self.heads.get(sid as usize).copied().unwrap_or(END);
+        // SAFETY: slot inside the live span; provenance via base_ptr.
+        unsafe {
+            ptr::write_unaligned(
+                base_ptr.with_addr(info.base + slot as usize * cs).cast::<u32>(),
+                prev,
+            );
+        }
+        if let Some(h) = self.heads.get_mut(sid as usize) {
+            *h = slot32;
+        }
+        if let Some(u) = self.used.get_mut(sid as usize) {
+            *u = u.saturating_sub(1);
+        }
+        if prev == END {
+            // span was full: move it to available
+            if let Some(p) = self.classes[c].full.iter().position(|&s| s == sid) {
                 // proven bound: p < full.len()
                 #[allow(clippy::indexing_slicing)]
-                full.swap_remove(p);
+                self.classes[c].full.swap_remove(p);
             }
             let _ = self.classes[c].available.push(&self.base, sid);
         }
-        let _ = used;
+        // exact emptiness → retire the span to its super-page
+        if self.used.get(sid as usize).copied() == Some(0) {
+            let ma_ptr = sp_ptr.with_addr(meta_addr(info.base));
+            self.retire_span(sid, c, sp, idx, ma_ptr);
+        }
+    }
 
-        let _ = used;
-
+    /// Return an exhausted span to its super-page (ADR-0013: exact
+    /// emptiness via the heap-side `used` counter). Removes the span
+    /// from every class list, resets meta, recycles `(sp, idx)` into
+    /// `free_spans`, and parks the registry id in `dead_sids`.
+    #[allow(unsafe_code)] // ADR-0011: meta reset on retire
+    #[allow(clippy::indexing_slicing)] // c < CLASS_COUNT proven at both call sites
+    fn retire_span(&mut self, sid: u32, c: usize, sp_ord: usize, idx: usize, ma_ptr: *mut u8) {
+        if self.classes[c].current == Some(sid) {
+            self.classes[c].current = None;
+        }
+        for list in [&mut self.classes[c].available, &mut self.classes[c].full] {
+            if let Some(p) = list.iter().position(|&s| s == sid) {
+                // proven bound: p < list.len()
+                #[allow(clippy::indexing_slicing)]
+                list.swap_remove(p);
+            }
+        }
+        // SAFETY: resetting a fully-freed span's meta to Free.
+        unsafe {
+            raw::write_meta(
+                ma_ptr,
+                SpanMeta {
+                    state: SpanState::Free as u32,
+                    class_idx: 0,
+                    used_slots: 0,
+                    free_head: END, // vestigial (ADR-0013)
+                    reserved: [0; 2],
+                    epoch: 0,
+                },
+            );
+        }
+        // encode (sp << 8) | idx; metadata OOM here only leaks the span
+        // (its slots are simply never reused)
+        #[allow(clippy::cast_possible_truncation)] // sp < 2^24, idx < 32
+        let _ = self
+            .free_spans
+            .push(&self.base, ((sp_ord as u32) << 8) | idx as u32);
+        if let Some(h) = self.heads.get_mut(sid as usize) {
+            *h = END;
+        }
+        // invalidate the registry entry (re-carve reuses the id)
+        if let Some(info) = self.spans.get_mut(sid as usize) {
+            info.sp = u32::MAX;
+            info.idx = u8::MAX;
+        }
+        let _ = self.dead_sids.push(&self.base, sid);
     }
 
     /// Free a chain of blocks by address (the remote-free drain path).
@@ -577,18 +696,27 @@ impl<B: BaseAlloc> StAlloc<B> {
             if state != SpanState::Active as u32 {
                 break;
             }
-            let Some(info) = self.spans.get_mut(sid as usize) else {
-                break;
-            };
             // registry/meta cross-check: the entry must be this span
-            if info.sp as usize != sp_ord || u32::from(info.idx) != u32::try_from(idx).unwrap_or(32) {
+            let valid = self.spans.get(sid as usize).copied().is_some_and(|info| {
+                info.sp as usize == sp_ord
+                    && u32::from(info.idx) == u32::try_from(idx).unwrap_or(32)
+                    && !info.dedicated // remote chains carry small blocks only
+            });
+            if !valid {
                 break;
             }
+            // copy-out: ends the registry borrow so the heap-side push
+            // and possible retirement can borrow self below
+            let Some((span_base, base_ptr)) =
+                self.spans.get(sid as usize).map(|i| (i.base, i.base_ptr))
+            else {
+                break;
+            };
             let Some(c_idx) = usize::try_from(c).ok().filter(|&v| v < CLASS_COUNT) else {
                 break;
             };
             let cs = class_size(c_idx);
-            let Some(slot) = addr.checked_sub(info.base).and_then(|off| {
+            let Some(slot) = addr.checked_sub(span_base).and_then(|off| {
                 if off % cs == 0 && off / cs < SPAN_BYTES / cs {
                     Some((off / cs) as u32)
                 } else {
@@ -597,61 +725,47 @@ impl<B: BaseAlloc> StAlloc<B> {
             }) else {
                 break;
             };
-            let base_ptr = info.base_ptr;
+            // K7 executable oracle: registry-parallel vectors cohere.
+            debug_assert_eq!(self.heads.len(), self.spans.len());
+            debug_assert_eq!(self.used.len(), self.spans.len());
+            // next chain address BEFORE the push overwrites the slot
+            // (the chain is stored in each block's first usize bytes)
+            // SAFETY: addr is a live block of this span; its first usize
+            // bytes hold the next chain address.
+            let next_addr =
+                unsafe { ptr::read_unaligned(base_ptr.with_addr(addr).cast::<usize>()) };
+            // ADR-0013 push: heap-side head; no meta round-trip.
+            let prev = self.heads.get(sid as usize).copied().unwrap_or(END);
             // SAFETY: validated live span + slot above; provenance via
             // the span's own base_ptr.
-            let was_full = unsafe { raw::push_slot(base_ptr, cs, slot) };
-            if was_full {
-                let full = &mut self.classes[c_idx].full;
-                if let Some(p) = full.iter().position(|&s| s == sid) {
+            unsafe {
+                ptr::write_unaligned(
+                    base_ptr.with_addr(span_base + slot as usize * cs).cast::<u32>(),
+                    prev,
+                );
+            }
+            if let Some(h) = self.heads.get_mut(sid as usize) {
+                *h = slot;
+            }
+            if let Some(u) = self.used.get_mut(sid as usize) {
+                *u = u.saturating_sub(1);
+            }
+            if prev == END {
+                // span was full: move it to available
+                if let Some(p) = self.classes[c_idx].full.iter().position(|&s| s == sid) {
                     // proven bound: p < full.len()
                     #[allow(clippy::indexing_slicing)]
-                    full.swap_remove(p);
+                    self.classes[c_idx].full.swap_remove(p);
                 }
                 let _ = self.classes[c_idx].available.push(&self.base, sid);
             }
-            // SAFETY: ma_ptr contract as above.
-            let now_used = unsafe { raw::used_slots(ma_ptr) };
-            if now_used == 0 {
-                if self.classes[c_idx].current == Some(sid) {
-                    self.classes[c_idx].current = None;
-                }
-                for list in [&mut self.classes[c_idx].available, &mut self.classes[c_idx].full] {
-                    if let Some(p) = list.iter().position(|&s| s == sid) {
-                        // proven bound: p < list.len()
-                        #[allow(clippy::indexing_slicing)]
-                        list.swap_remove(p);
-                    }
-                }
-                // SAFETY: resetting a fully-freed span's meta to Free.
-                unsafe {
-                    raw::write_meta(
-                        ma_ptr,
-                        SpanMeta {
-                            state: SpanState::Free as u32,
-                            class_idx: 0,
-                            used_slots: 0,
-                            free_head: END,
-                            reserved: [0; 2],
-                            epoch: 0,
-                        },
-                    );
-                }
-                // proven bound: sp_ord < free_spans.len()
-                #[allow(clippy::indexing_slicing)]
-                // encode (sp << 8) | idx; metadata OOM here only leaks
-                // the span (its slots are simply never reused)
-                #[allow(clippy::cast_possible_truncation)] // sp < 2^24, idx < 32
-                let _ = self
-                    .free_spans
-                    .push(&self.base, ((sp_ord as u32) << 8) | idx as u32);
-                // invalidate the registry entry (re-carve pushes a new id)
-                info.sp = u32::MAX;
-                info.idx = u8::MAX;
+            // exact emptiness → retire (ADR-0013; the old check read the
+            // never-maintained meta used_slots and could retire a span
+            // with live blocks)
+            if self.used.get(sid as usize).copied() == Some(0) {
+                self.retire_span(sid, c_idx, sp_ord, idx, ma_ptr);
             }
-            // SAFETY: addr is a live block of this span; its first usize
-            // bytes hold the next chain address.
-            addr = unsafe { ptr::read_unaligned(base_ptr.with_addr(addr).cast::<usize>()) };
+            addr = next_addr;
         }
     }
 
