@@ -290,12 +290,19 @@ impl<B: BaseAlloc> StAlloc<B> {
     /// heap-side head and live count (ADR-0013: `heads`/`used` are
     /// index-parallel to `spans`; either all three land or none does).
     fn register_span(&mut self, info: SpanInfo, head: u32, used: u32) -> Result<u32, StError> {
+        // All-or-nothing at EVERY step: a failure at any of the three
+        // pushes rolls the earlier ones back (the failpoint suite caught
+        // the missing used.push rollback — heads diverged +1).
         self.heads.push(&self.base, head)?;
-        self.used.push(&self.base, used)?;
-        let res = self.spans.push(&self.base, info);
+        let res = self.used.push(&self.base, used);
         if res.is_err() {
             self.heads.pop();
+            return Err(StError::Oom);
+        }
+        let res = self.spans.push(&self.base, info);
+        if res.is_err() {
             self.used.pop();
+            self.heads.pop();
             return Err(StError::Oom);
         }
         // proven bound: registry length fits u32 (checked at push)

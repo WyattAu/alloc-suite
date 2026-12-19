@@ -35,5 +35,3 @@ default = []
 loom = ["dep:loom"]
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-
-loom = { version = "0.7", optional = true }

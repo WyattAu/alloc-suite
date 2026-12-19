@@ -10,7 +10,7 @@
 // Test ergonomics: expect/unwrap are the assertion mechanism in tests.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use alloc_mt::remote::{Cell, MessageQueue};
+use alloc_mt::remote::{Cell, MessageQueue, OwnerQueue};
 
 fn ring(n: usize) -> MessageQueue<'static> {
     let cells: &'static [Cell] =
@@ -112,4 +112,83 @@ fn interleaved_push_pop_never_exceeds_capacity() {
         (0..next).sum::<usize>(),
         "no dups/loss"
     );
+}
+
+#[test]
+fn owner_queue_contention_exercises_the_cas_retry() {
+    // 4 producers x 10k pushes hammer one queue: the CAS retry branch
+    // (Err(now) => head = now) fires under real contention, and the
+    // drain must still recover every id exactly once.
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+    let nodes: Vec<alloc_mt::remote::Node> =
+        (0..40_000).map(|_| alloc_mt::remote::Node::new()).collect();
+    let nodes: &'static [alloc_mt::remote::Node] = Box::leak(nodes.into_boxed_slice());
+    let q = Arc::new(OwnerQueue::new());
+    let handles: Vec<_> = (0..4)
+        .map(|t| {
+            let q = Arc::clone(&q);
+            std::thread::spawn(move || {
+                for i in 0..10_000 {
+                    q.push(nodes, t * 10_000 + i);
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("producer joins");
+    }
+    let head = q.drain_swap();
+    let mut seen = vec![false; 40_000];
+    let mut it = head;
+    let mut count = 0;
+    while it != alloc_mt::remote::NIL {
+        // proven bound: ids are t*10_000 + i < 40_000
+        #[allow(clippy::indexing_slicing)]
+        {
+            assert!(!seen[it], "no duplicates under contention");
+            seen[it] = true;
+            it = nodes[it].next.load(Ordering::Relaxed);
+        }
+        count += 1;
+        assert!(count <= 40_000, "chain terminates");
+    }
+    assert_eq!(count, 40_000, "every pushed id recovered exactly once");
+}
+
+#[test]
+fn message_queue_contention_exercises_both_retry_branches() {
+    // 4 producers x 10k pushes into a 64k ring (never full), then drain:
+    // both the push-reload and pop-reload branches fire under contention;
+    // FIFO in ticket order and exactly one recovery per id.
+    use std::sync::Arc;
+    let cells: Vec<alloc_mt::remote::Cell> =
+        (0..1 << 16).map(alloc_mt::remote::Cell::new).collect();
+    let cells: &'static [alloc_mt::remote::Cell] = Box::leak(cells.into_boxed_slice());
+    let q = Arc::new(MessageQueue::new(cells));
+    let handles: Vec<_> = (0..4)
+        .map(|t| {
+            let q = Arc::clone(&q);
+            std::thread::spawn(move || {
+                for i in 0..10_000 {
+                    assert!(q.try_push(t * 10_000 + i), "ring sized above load");
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("producer joins");
+    }
+    let mut seen = vec![false; 40_000];
+    let mut count = 0;
+    while let Some(v) = q.try_pop() {
+        // proven bound: payloads are t*10_000 + i < 40_000
+        #[allow(clippy::indexing_slicing)]
+        {
+            assert!(!seen[v], "no duplicates");
+            seen[v] = true;
+        }
+        count += 1;
+    }
+    assert_eq!(count, 40_000, "exactly one recovery per push");
 }
