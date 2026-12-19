@@ -39,7 +39,9 @@ impl Node {
     /// A detached node.
     #[must_use]
     pub fn new() -> Self {
-        Self { next: AtomicUsize::new(NIL) }
+        Self {
+            next: AtomicUsize::new(NIL),
+        }
     }
 }
 
@@ -62,7 +64,9 @@ impl OwnerQueue {
     /// Empty queue.
     #[must_use]
     pub fn new() -> Self {
-        Self { head: AtomicUsize::new(NIL) }
+        Self {
+            head: AtomicUsize::new(NIL),
+        }
     }
 
     /// Push node `id` (its `next` is overwritten). Producer-safe.
@@ -73,7 +77,10 @@ impl OwnerQueue {
         let mut head = self.head.load(Ordering::Acquire);
         loop {
             node.next.store(head, Ordering::Relaxed);
-            match self.head.compare_exchange_weak(head, id, Ordering::AcqRel, Ordering::Acquire) {
+            match self
+                .head
+                .compare_exchange_weak(head, id, Ordering::AcqRel, Ordering::Acquire)
+            {
                 Ok(_) => return,
                 Err(now) => head = now, // retry with the fresh head
             }
@@ -114,7 +121,10 @@ impl Cell {
     /// ticket `i`.
     #[must_use]
     pub fn new(i: usize) -> Self {
-        Self { seq: AtomicUsize::new(i), data: AtomicUsize::new(NIL) }
+        Self {
+            seq: AtomicUsize::new(i),
+            data: AtomicUsize::new(NIL),
+        }
     }
 }
 
@@ -131,7 +141,11 @@ impl<'a> MessageQueue<'a> {
     /// the largest pow2 prefix, keeping the mask exact).
     #[must_use]
     pub fn new(cells: &'a [Cell]) -> Self {
-        Self { cells, enqueue: AtomicUsize::new(0), dequeue: AtomicUsize::new(0) }
+        Self {
+            cells,
+            enqueue: AtomicUsize::new(0),
+            dequeue: AtomicUsize::new(0),
+        }
     }
 
     /// Usable capacity (largest pow2 ≤ `cells.len()`; minimum 2). A

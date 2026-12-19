@@ -5,7 +5,6 @@
 //! Scoped `unsafe` with SAFETY comments; counted in the ADR-0007 budget.
 
 #![cfg(all(unix, feature = "base-mmap", not(miri)))]
-
 // Test ergonomics: expect/panic are the assertion mechanism in tests;
 // the workspace denies them for library code only.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]

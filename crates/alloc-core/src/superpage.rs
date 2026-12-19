@@ -45,8 +45,14 @@ pub struct SpanMeta {
 }
 
 /// Compile-time layout facts (I6).
-const _: () = assert!(core::mem::size_of::<SpanMeta>() == 32, "SpanMeta must stay 32 B");
-const _: () = assert!(core::mem::align_of::<SpanMeta>() <= 8, "SpanMeta align <= 8");
+const _: () = assert!(
+    core::mem::size_of::<SpanMeta>() == 32,
+    "SpanMeta must stay 32 B"
+);
+const _: () = assert!(
+    core::mem::align_of::<SpanMeta>() <= 8,
+    "SpanMeta align <= 8"
+);
 
 /// Bytes of metadata for one super-page: 32 spans × 32 B = 1 KiB, well
 /// inside the 64 KiB metadata span.

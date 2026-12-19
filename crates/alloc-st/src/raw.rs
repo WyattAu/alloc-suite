@@ -16,12 +16,6 @@ use alloc_core::superpage::SpanMeta;
 /// End-of-freelist marker (slot-index space).
 pub const END: u32 = u32::MAX;
 
-
-
-
-
-
-
 /// Read `(state, class_idx, used_slots, span_id)` in one pass.
 /// `span_id` is the registry index written at carve (`reserved[0]`).
 ///

@@ -30,8 +30,12 @@ fn now() -> Instant {
 #[allow(clippy::indexing_slicing)] // duel-local: ids bounded by construction
 fn owner_queue_round() -> u128 {
     let cap = PRODUCERS * OPS_PER + 8;
-    let nodes: &'static [Node] =
-        Box::leak((0..cap).map(|_| Node::new()).collect::<Vec<_>>().into_boxed_slice());
+    let nodes: &'static [Node] = Box::leak(
+        (0..cap)
+            .map(|_| Node::new())
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
     let q = Arc::new(OwnerQueue::new());
     let barrier = Arc::new(Barrier::new(PRODUCERS + 1));
 
@@ -70,8 +74,12 @@ fn message_queue_round() -> u128 {
     // the largest pow2, and the harness spins on try_push failures
     // (a full ring must never be reachable here)
     let cap_cells = 1usize << 21;
-    let ring: &'static [Cell] =
-        Box::leak((0..cap_cells).map(Cell::new).collect::<Vec<_>>().into_boxed_slice());
+    let ring: &'static [Cell] = Box::leak(
+        (0..cap_cells)
+            .map(Cell::new)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
     let q = Arc::new(MessageQueue::new(ring));
     let barrier = Arc::new(Barrier::new(PRODUCERS + 1));
 
@@ -116,6 +124,9 @@ fn main() {
                 best = t;
             }
         }
-        println!("{name}: {best} ns for {} enqueues (min of {rounds})", PRODUCERS * OPS_PER);
+        println!(
+            "{name}: {best} ns for {} enqueues (min of {rounds})",
+            PRODUCERS * OPS_PER
+        );
     }
 }

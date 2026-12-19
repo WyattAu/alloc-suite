@@ -40,7 +40,10 @@ mod const_invariants {
 
     const _: () = assert!(CLASSES.len() >= 8, "class table must cover real workloads");
     const _: () = assert!(MAX_SMALL <= SPAN_BYTES, "small classes must fit one span");
-    const _: () = assert!(MIN_ALIGN <= crate::class::class_size(0), "min align must be serveable");
+    const _: () = assert!(
+        MIN_ALIGN <= crate::class::class_size(0),
+        "min align must be serveable"
+    );
     const _: () = assert!(
         META_BYTES <= SPAN_BYTES,
         "metadata must fit the reserved metadata span"

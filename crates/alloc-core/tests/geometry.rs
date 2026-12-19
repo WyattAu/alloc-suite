@@ -2,8 +2,8 @@
 //! Deterministic: a local frozen LCG, no std-random dependency.
 
 use alloc_core::class::{
-    class_align, class_for, class_size, pow2_divisor, table_is_strictly_increasing, waste,
-    CLASSES, CLASS_COUNT, MAX_SMALL, MIN_ALIGN,
+    class_align, class_for, class_size, pow2_divisor, table_is_strictly_increasing, waste, CLASSES,
+    CLASS_COUNT, MAX_SMALL, MIN_ALIGN,
 };
 use alloc_core::superpage::{
     is_meta_span, meta_addr, meta_offset, span_base, span_index, superpage_base, META_BYTES,
@@ -29,10 +29,24 @@ const I1_MIN: usize = 8;
 fn i1_table_wellformed() {
     assert!(table_is_strictly_increasing(), "I1: table must increase");
     assert_eq!(CLASSES.len(), CLASS_COUNT);
-    assert!(CLASSES.first().copied().unwrap_or(0) >= I1_MIN, "I1: min class");
-    assert!(CLASSES.last().copied().unwrap_or(0) <= MAX_SMALL, "I1: max class");
-    assert_eq!(class_align(usize::MAX), 0, "total function: OOB index serves 0");
-    assert_eq!(class_size(usize::MAX), 0, "total function: OOB index serves 0");
+    assert!(
+        CLASSES.first().copied().unwrap_or(0) >= I1_MIN,
+        "I1: min class"
+    );
+    assert!(
+        CLASSES.last().copied().unwrap_or(0) <= MAX_SMALL,
+        "I1: max class"
+    );
+    assert_eq!(
+        class_align(usize::MAX),
+        0,
+        "total function: OOB index serves 0"
+    );
+    assert_eq!(
+        class_size(usize::MAX),
+        0,
+        "total function: OOB index serves 0"
+    );
     assert!(MIN_ALIGN <= CLASSES.first().copied().unwrap_or(0));
 }
 
@@ -42,7 +56,10 @@ fn i2_class_for_contract_exhaustive() {
     for size in 0..=MAX_SMALL {
         for &align in &aligns {
             if let Some(i) = class_for(size, align) {
-                assert!(class_size(i) >= size, "I2 size: {size} align {align} idx {i}");
+                assert!(
+                    class_size(i) >= size,
+                    "I2 size: {size} align {align} idx {i}"
+                );
                 assert!(
                     class_align(i) >= align,
                     "I2 align: {size}/{align} idx {i} serves {}",
@@ -55,8 +72,9 @@ fn i2_class_for_contract_exhaustive() {
                 }
             } else {
                 // None is legal only when nothing in the table serves it
-                let any_serves =
-                    CLASSES.iter().any(|&s| s >= size && pow2_divisor(s) >= align);
+                let any_serves = CLASSES
+                    .iter()
+                    .any(|&s| s >= size && pow2_divisor(s) >= align);
                 assert!(!any_serves, "I2 totality: {size}/{align} should be served");
             }
         }
@@ -75,7 +93,14 @@ fn i3_span_index_bounded() {
         let a = rng.next() as usize;
         assert!(span_index(a) < SPANS_PER_SUPER, "I3 at {a:#x}");
     }
-    for &a in &[0usize, SUPER_BYTES - 1, SUPER_BYTES, usize::MAX, 64 * 1024, 64 * 1024 - 1] {
+    for &a in &[
+        0usize,
+        SUPER_BYTES - 1,
+        SUPER_BYTES,
+        usize::MAX,
+        64 * 1024,
+        64 * 1024 - 1,
+    ] {
         assert!(span_index(a) < SPANS_PER_SUPER, "I3 edge {a:#x}");
     }
 }
@@ -123,7 +148,10 @@ fn i6_meta_in_bounds_and_consistent() {
         let idx = span_index(a);
         let expected = superpage_base(a) + idx * 32;
         assert_eq!(meta_addr(a), expected, "I6 consistency at {a:#x}");
-        assert!(meta_addr(a) - superpage_base(a) + 32 <= SPAN_BYTES, "I6 bounds");
+        assert!(
+            meta_addr(a) - superpage_base(a) + 32 <= SPAN_BYTES,
+            "I6 bounds"
+        );
     }
     // meta span is span 0, and only span 0
     assert!(is_meta_span(superpage_base(123)));
@@ -142,7 +170,11 @@ fn i8_class_align_is_pow2_divisor() {
         a
     }
     for (idx, &s) in CLASSES.iter().enumerate() {
-        assert_eq!(pow2_divisor(s), s & s.wrapping_neg(), "pow2 divisor identity");
+        assert_eq!(
+            pow2_divisor(s),
+            s & s.wrapping_neg(),
+            "pow2 divisor identity"
+        );
         assert_eq!(
             pow2_divisor(s),
             gcd(s, SPAN_BYTES),

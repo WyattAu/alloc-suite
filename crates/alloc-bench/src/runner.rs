@@ -7,7 +7,7 @@
 //! rounds: scheduler and OS jitter only ever add time, so the minimum is
 //! the robust estimator of the allocator's steady-state cost.
 
-use crate::workloads::{Status, Workload, RunCtx, SUITE};
+use crate::workloads::{RunCtx, Status, Workload, SUITE};
 
 /// Harness configuration.
 #[derive(Debug, Clone)]
@@ -26,7 +26,13 @@ pub struct BenchConfig {
 
 impl Default for BenchConfig {
     fn default() -> Self {
-        Self { rounds: 9, ops: 1_000_000, seed: 0xDA7A_B1A5, st_only: false, only: Vec::new() }
+        Self {
+            rounds: 9,
+            ops: 1_000_000,
+            seed: 0xDA7A_B1A5,
+            st_only: false,
+            only: Vec::new(),
+        }
     }
 }
 
@@ -109,7 +115,11 @@ pub fn run(cfg: &BenchConfig) -> SuiteResult {
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
             prev_threads = w.threads;
-            let ctx = RunCtx { ops: cfg.ops, seed: cfg.seed, threads: w.threads };
+            let ctx = RunCtx {
+                ops: cfg.ops,
+                seed: cfg.seed,
+                threads: w.threads,
+            };
             let t0 = std::time::Instant::now();
             let ops = (w.run)(&ctx);
             let dt = t0.elapsed().as_nanos();
@@ -138,5 +148,9 @@ pub fn run(cfg: &BenchConfig) -> SuiteResult {
             ops: *ops_at_min,
         })
         .collect();
-    SuiteResult { results, skipped, config: cfg.clone() }
+    SuiteResult {
+        results,
+        skipped,
+        config: cfg.clone(),
+    }
 }

@@ -49,7 +49,9 @@ enum Mode {
 /// Hand-rolled parse; every failure is a user-facing usage error.
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let first = it.next().ok_or_else(|| format!("no mode given\n{}", usage()))?;
+    let first = it
+        .next()
+        .ok_or_else(|| format!("no mode given\n{}", usage()))?;
     let mode = match first.as_str() {
         "run" => Mode::Run,
         "list" => Mode::List,
@@ -68,16 +70,21 @@ fn parse_args() -> Result<Args, String> {
     };
     while let Some(flag) = it.next() {
         let mut val_of = |name: &str| -> Result<String, String> {
-            it.next().ok_or_else(|| format!("{name} needs a value\n{}", usage()))
+            it.next()
+                .ok_or_else(|| format!("{name} needs a value\n{}", usage()))
         };
         match flag.as_str() {
             "--rounds" => {
                 let v = val_of("--rounds")?;
-                a.rounds = v.parse().map_err(|_| format!("--rounds: '{v}' is not a number"))?;
+                a.rounds = v
+                    .parse()
+                    .map_err(|_| format!("--rounds: '{v}' is not a number"))?;
             }
             "--ops" => {
                 let v = val_of("--ops")?;
-                a.ops = v.parse().map_err(|_| format!("--ops: '{v}' is not a number"))?;
+                a.ops = v
+                    .parse()
+                    .map_err(|_| format!("--ops: '{v}' is not a number"))?;
             }
             "--seed" => {
                 let v = val_of("--seed")?;
@@ -91,7 +98,9 @@ fn parse_args() -> Result<Args, String> {
             "--out" => a.out = Some(val_of("--out")?),
             "--millis" => {
                 let v = val_of("--millis")?;
-                a.millis = v.parse().map_err(|_| format!("--millis: '{v}' is not a number"))?;
+                a.millis = v
+                    .parse()
+                    .map_err(|_| format!("--millis: '{v}' is not a number"))?;
             }
             other => return Err(format!("unknown flag '{other}'\n{}", usage())),
         }
@@ -113,7 +122,10 @@ fn run_cli() -> Result<(), String> {
                     alloc_bench::Status::Ready => "ready",
                     alloc_bench::Status::Todo(note) => note,
                 };
-                println!("{:<14} threads={} mt_only={} {}", w.name, w.threads, w.mt_only, status);
+                println!(
+                    "{:<14} threads={} mt_only={} {}",
+                    w.name, w.threads, w.mt_only, status
+                );
             }
             Ok(())
         }

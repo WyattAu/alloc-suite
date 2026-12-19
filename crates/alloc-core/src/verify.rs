@@ -34,8 +34,8 @@ mod verify {
     use crate::base::Region;
     use crate::class::{class_align, class_for, class_size, pow2_divisor, MAX_SMALL};
     use crate::superpage::{
-        is_meta_span, meta_addr, meta_offset, span_base, span_index, superpage_base, META_SPAN, SPAN_BITS,
-        SPANS_PER_SUPER, SPAN_BYTES,
+        is_meta_span, meta_addr, meta_offset, span_base, span_index, superpage_base, META_SPAN,
+        SPANS_PER_SUPER, SPAN_BITS, SPAN_BYTES,
     };
 
     const PAGE: usize = 4096;
@@ -90,9 +90,15 @@ mod verify {
         let b = span_base(a);
         assert!(b <= a, "I4 lower");
         assert!(a - b < SPAN_BYTES, "I4 upper");
-        assert!(superpage_base(a) & (crate::superpage::SUPER_BYTES - 1) == 0, "I5");
+        assert!(
+            superpage_base(a) & (crate::superpage::SUPER_BYTES - 1) == 0,
+            "I5"
+        );
         // composition: span base is inside the same super-page
-        assert!(b - superpage_base(a) < crate::superpage::SUPER_BYTES, "I4 composition bound");
+        assert!(
+            b - superpage_base(a) < crate::superpage::SUPER_BYTES,
+            "I4 composition bound"
+        );
         assert!(
             b - superpage_base(a) == span_index(a) << SPAN_BITS,
             "I4 composition equality"
@@ -155,15 +161,27 @@ mod verify {
         let align = PAGE << (a_log % 13); // 4Ki..=32Mi, pow2
         kani::assume(align <= 32 * 1024 * 1024);
 
-        if let Some((start, head, tail_start, tail_len)) = MmapBase::placement(r0, over_page, bytes, align) {
+        if let Some((start, head, tail_start, tail_len)) =
+            MmapBase::placement(r0, over_page, bytes, align)
+        {
             assert!(start % align == 0, "placement start meets alignment");
             assert!(start >= r0, "live region inside mapping (lower)");
             assert!(head < align, "head never exceeds headroom");
             assert!(head % PAGE == 0, "head trim page-aligned");
-            assert!(start + bytes <= tail_start, "live region inside mapping (upper)");
+            assert!(
+                start + bytes <= tail_start,
+                "live region inside mapping (upper)"
+            );
             assert!(tail_start % PAGE == 0, "tail trim page-aligned");
-            assert_eq!(tail_start + tail_len, r0 + over_page, "trims exactly the mapping");
-            assert!(head + bytes + tail_len <= over_page, "trims never over-cover");
+            assert_eq!(
+                tail_start + tail_len,
+                r0 + over_page,
+                "trims exactly the mapping"
+            );
+            assert!(
+                head + bytes + tail_len <= over_page,
+                "trims never over-cover"
+            );
         }
     }
 

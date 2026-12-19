@@ -5,13 +5,12 @@
 // the workspace denies them for library code only.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use core::sync::atomic::AtomicU8;
 use core::num::NonZeroUsize;
+use core::sync::atomic::AtomicU8;
 
 use alloc_core::base::{BaseAlloc, BaseError, StaticBase};
 
 static CHUNK: [AtomicU8; 4096] = [const { AtomicU8::new(0) }; 4096];
-
 
 /// Test helper: `NonZeroUsize::new` unwrapped (test-file allow covers expect).
 fn nz(n: usize) -> NonZeroUsize {
@@ -22,11 +21,22 @@ fn staticbase_is_a_multi_claim_bump() {
     let base = StaticBase::wrap(&CHUNK).expect("static chunk wraps");
     let r1 = base.reserve(nz(1024), 8).expect("first claim succeeds");
     let r2 = base.reserve(nz(1024), 8).expect("second claim succeeds");
-    assert_eq!(r1.bytes(), 1024, "reserve serves the request, not the chunk");
-    assert_eq!(r2.start(), r1.end(), "bump cursor: disjoint adjacent regions");
+    assert_eq!(
+        r1.bytes(),
+        1024,
+        "reserve serves the request, not the chunk"
+    );
+    assert_eq!(
+        r2.start(),
+        r1.end(),
+        "bump cursor: disjoint adjacent regions"
+    );
     assert_ne!(r1.start(), r2.start());
     // exhaustion refuses cleanly
-    assert_eq!(base.reserve(nz(CHUNK.len()), 8), Err(BaseError::OutOfMemory));
+    assert_eq!(
+        base.reserve(nz(CHUNK.len()), 8),
+        Err(BaseError::OutOfMemory)
+    );
 }
 
 #[test]
@@ -47,7 +57,10 @@ fn staticbase_alignment_and_bounds() {
 #[test]
 fn staticbase_empty_refuses() {
     static EMPTY: [AtomicU8; 0] = [];
-    assert!(StaticBase::wrap(&EMPTY).is_none(), "empty chunk is not a base");
+    assert!(
+        StaticBase::wrap(&EMPTY).is_none(),
+        "empty chunk is not a base"
+    );
 }
 
 #[test]
@@ -64,5 +77,8 @@ fn region_handles_are_total() {
     // the test — so no nz() helper here)
     // zero length is rejected one layer below: NonZeroUsize::new(0) is
     // None, so Region::new can never see it (the point of the test)
-    assert!(NonZeroUsize::new(0).is_none(), "zero length refused at nz layer");
+    assert!(
+        NonZeroUsize::new(0).is_none(),
+        "zero length refused at nz layer"
+    );
 }

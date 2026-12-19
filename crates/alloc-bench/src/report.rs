@@ -86,7 +86,11 @@ mod tests {
 
     #[test]
     fn iai_lines_are_wellformed() {
-        let cfg = BenchConfig { rounds: 1, ops: 2_000, ..BenchConfig::default() };
+        let cfg = BenchConfig {
+            rounds: 1,
+            ops: 2_000,
+            ..BenchConfig::default()
+        };
         let res = run(&cfg);
         let lines = iai_lines(&res);
         assert!(lines.len() > 1, "expected measured rows");
@@ -97,13 +101,21 @@ mod tests {
                 matches!(parts.get(1), Some(&"per_op_ns" | &"peak_rss_kb")),
                 "known metric: {l}"
             );
-            assert!(parts.last().and_then(|v| v.parse::<u64>().ok()).is_some(), "value must parse: {l}");
+            assert!(
+                parts.last().and_then(|v| v.parse::<u64>().ok()).is_some(),
+                "value must parse: {l}"
+            );
         }
     }
 
     #[test]
     fn table_mentions_config_and_skips() {
-        let cfg = BenchConfig { rounds: 1, ops: 2_000, st_only: true, ..BenchConfig::default() };
+        let cfg = BenchConfig {
+            rounds: 1,
+            ops: 2_000,
+            st_only: true,
+            ..BenchConfig::default()
+        };
         let res = run(&cfg);
         let t = human_table(&res);
         assert!(t.contains("st_only=true"));

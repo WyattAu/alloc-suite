@@ -43,7 +43,7 @@ use core::ptr::{self, NonNull};
 use alloc_core::base::{BaseAlloc, BaseError, Region};
 use alloc_core::class::{class_for, class_size, CLASS_COUNT};
 use alloc_core::superpage::{
-    meta_addr, SpanMeta, SpanState, SUPER_BYTES, SPANS_PER_SUPER, SPAN_BYTES,
+    meta_addr, SpanMeta, SpanState, SPANS_PER_SUPER, SPAN_BYTES, SUPER_BYTES,
 };
 
 #[cfg(feature = "global")]
@@ -82,7 +82,11 @@ struct ClassState {
 
 impl ClassState {
     const fn new() -> Self {
-        Self { current: None, available: MetaVec::new(), full: MetaVec::new() }
+        Self {
+            current: None,
+            available: MetaVec::new(),
+            full: MetaVec::new(),
+        }
     }
 }
 
@@ -249,7 +253,9 @@ impl<B: BaseAlloc> StAlloc<B> {
                 // inside the live span; provenance via base_ptr.
                 let next = unsafe {
                     ptr::read_unaligned(
-                        info.base_ptr.with_addr(info.base + head as usize * cs).cast::<u32>(),
+                        info.base_ptr
+                            .with_addr(info.base + head as usize * cs)
+                            .cast::<u32>(),
                     )
                 };
                 if let Some(h) = self.heads.get_mut(sid as usize) {
@@ -327,7 +333,10 @@ impl<B: BaseAlloc> StAlloc<B> {
         let Some(region) = self.superpages.get(sp).copied() else {
             return Err(StError::Oom);
         };
-        let (base, sp_ptr) = (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr());
+        let (base, sp_ptr) = (
+            region.start() + idx * SPAN_BYTES,
+            region.base_ptr().as_ptr(),
+        );
         #[allow(clippy::cast_possible_truncation)] // idx < 32
         let idx8 = idx as u8;
         // Registry id chosen before the meta write (same resolution
@@ -384,7 +393,10 @@ impl<B: BaseAlloc> StAlloc<B> {
         let Some(region) = self.superpages.get(sp).copied() else {
             return Err(StError::Oom);
         };
-        let (base, sp_ptr) = (region.start() + idx * SPAN_BYTES, region.base_ptr().as_ptr());
+        let (base, sp_ptr) = (
+            region.start() + idx * SPAN_BYTES,
+            region.base_ptr().as_ptr(),
+        );
         #[allow(clippy::cast_possible_truncation)] // idx < 32
         let idx8 = idx as u8;
         let cs = class_size(c);
@@ -477,15 +489,11 @@ impl<B: BaseAlloc> StAlloc<B> {
     /// Release a dedicated span containing `addr`; `true` if handled.
     #[allow(unsafe_code)] // ADR-0011: meta reset
     fn dealloc_dedicated_span(&mut self, sp: usize, idx: usize, sp_ptr: *mut u8) -> bool {
-        let Some(sid_pos) = self
-            .dedicated_spans
-            .iter()
-            .rposition(|&s| {
-                self.spans.get(s as usize).copied().is_some_and(|info| {
-                    info.sp as usize == sp && u32::from(info.idx) == u32::try_from(idx).unwrap_or(32)
-                })
+        let Some(sid_pos) = self.dedicated_spans.iter().rposition(|&s| {
+            self.spans.get(s as usize).copied().is_some_and(|info| {
+                info.sp as usize == sp && u32::from(info.idx) == u32::try_from(idx).unwrap_or(32)
             })
-        else {
+        }) else {
             return false;
         };
         let Some(sid) = self.dedicated_spans.swap_remove(sid_pos) else {
@@ -510,7 +518,9 @@ impl<B: BaseAlloc> StAlloc<B> {
         }
         // encode (sp << 8) | idx; metadata OOM here only leaks the span
         #[allow(clippy::cast_possible_truncation)] // sp < 2^24, idx < 32
-        let _ = self.free_spans.push(&self.base, ((sp as u32) << 8) | idx as u32);
+        let _ = self
+            .free_spans
+            .push(&self.base, ((sp as u32) << 8) | idx as u32);
         // invalidate the registry entry (see dealloc_small's return path)
         if let Some(info) = self.spans.as_mut_slice().get_mut(sid as usize) {
             info.sp = u32::MAX;
@@ -592,7 +602,9 @@ impl<B: BaseAlloc> StAlloc<B> {
         // SAFETY: slot inside the live span; provenance via base_ptr.
         unsafe {
             ptr::write_unaligned(
-                base_ptr.with_addr(info.base + slot as usize * cs).cast::<u32>(),
+                base_ptr
+                    .with_addr(info.base + slot as usize * cs)
+                    .cast::<u32>(),
                 prev,
             );
         }
@@ -740,7 +752,9 @@ impl<B: BaseAlloc> StAlloc<B> {
             // the span's own base_ptr.
             unsafe {
                 ptr::write_unaligned(
-                    base_ptr.with_addr(span_base + slot as usize * cs).cast::<u32>(),
+                    base_ptr
+                        .with_addr(span_base + slot as usize * cs)
+                        .cast::<u32>(),
                     prev,
                 );
             }
@@ -773,7 +787,8 @@ impl<B: BaseAlloc> StAlloc<B> {
     /// meta (`reserved[1]`) — the multithreaded front-end's lock-free
     /// free-routing key.
     pub fn set_owner_tag(&self, tag: u32) {
-        self.owner_tag.store(tag, core::sync::atomic::Ordering::Relaxed);
+        self.owner_tag
+            .store(tag, core::sync::atomic::Ordering::Relaxed);
     }
 
     /// Reserved super-pages (diagnostics).
@@ -786,7 +801,10 @@ impl<B: BaseAlloc> StAlloc<B> {
     /// multithreaded front-end: alloc-mt syncs these into its ownership
     /// bookkeeping so foreign frees resolve).
     pub fn superpage_starts(&self) -> alloc::vec::Vec<usize> {
-        self.superpages.iter().map(alloc_core::base::Region::start).collect()
+        self.superpages
+            .iter()
+            .map(alloc_core::base::Region::start)
+            .collect()
     }
 
     /// Handles of dedicated regions (> one span, direct from base), for
@@ -807,10 +825,7 @@ impl<B: BaseAlloc> StAlloc<B> {
 #[allow(unsafe_code)] // ADR-0011: drives the meta seam on fresh memory
 fn reserve_superpage<B: BaseAlloc>(base: &B) -> Result<Region, StError> {
     let region = base
-        .reserve(
-            NonZeroUsize::new(SUPER_BYTES).ok_or(StError::Oom)?,
-            21,
-        )
+        .reserve(NonZeroUsize::new(SUPER_BYTES).ok_or(StError::Oom)?, 21)
         .map_err(|_| StError::Oom)?;
     if region.start() % SUPER_BYTES != 0 || region.bytes() < SUPER_BYTES {
         // base could not honor the geometry contract
@@ -840,5 +855,3 @@ fn reserve_superpage<B: BaseAlloc>(base: &B) -> Result<Region, StError> {
     }
     Ok(region)
 }
-
-

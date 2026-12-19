@@ -38,13 +38,15 @@ impl StaticBase {
         if buf.is_empty() {
             return None;
         }
-        Region::from_ptr(NonNull::from(buf).cast::<u8>(), NonZeroUsize::new(buf.len())?).map(
-            |chunk| Self {
-                chunk,
-                cursor: AtomicUsize::new(0),
-                claimed: AtomicBool::new(false),
-            },
+        Region::from_ptr(
+            NonNull::from(buf).cast::<u8>(),
+            NonZeroUsize::new(buf.len())?,
         )
+        .map(|chunk| Self {
+            chunk,
+            cursor: AtomicUsize::new(0),
+            claimed: AtomicBool::new(false),
+        })
     }
 
     /// The backing range (diagnostics / tests).
@@ -77,19 +79,23 @@ impl BaseAlloc for StaticBase {
                 .checked_add(align - 1)
                 .ok_or(BaseError::Overflow)?
                 & !(align - 1);
-            let rel = abs.checked_sub(self.chunk.start()).ok_or(BaseError::Overflow)?;
+            let rel = abs
+                .checked_sub(self.chunk.start())
+                .ok_or(BaseError::Overflow)?;
             let end = rel.checked_add(bytes.get()).ok_or(BaseError::Overflow)?;
             if end > self.chunk.bytes() {
                 return Err(BaseError::OutOfMemory);
             }
-            match self.cursor.compare_exchange_weak(
-                cur,
-                end,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
+            match self
+                .cursor
+                .compare_exchange_weak(cur, end, Ordering::AcqRel, Ordering::Acquire)
+            {
                 Ok(_) => {
-                    let start = self.chunk.start().checked_add(rel).ok_or(BaseError::Overflow)?;
+                    let start = self
+                        .chunk
+                        .start()
+                        .checked_add(rel)
+                        .ok_or(BaseError::Overflow)?;
                     self.claimed.store(true, Ordering::Release);
                     // provenance from the chunk's own pointer
                     let ptr = self.chunk.base_ptr().as_ptr().with_addr(start);

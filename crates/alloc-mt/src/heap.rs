@@ -30,10 +30,10 @@ use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use core::ptr::{self, NonNull};
 use alloc_core::base::{BaseAlloc, MmapBase};
 use alloc_st::StAlloc;
 use alloc_st::StError as AllocError;
+use core::ptr::{self, NonNull};
 
 struct HeapSlot<B> {
     engine: UnsafeCell<StAlloc<B>>,
@@ -153,12 +153,15 @@ impl<B: BaseAlloc> Registry<B> {
         // at carve (`reserved[1]`). The meta lives in the SAME super-page
         // allocation as the block (I6), so the live block pointer provides
         // provenance for the meta read — no locks, no bookkeeping.
-        let meta_ptr = ptr.as_ptr().with_addr(alloc_core::superpage::meta_addr(addr));
+        let meta_ptr = ptr
+            .as_ptr()
+            .with_addr(alloc_core::superpage::meta_addr(addr));
         // SAFETY: meta_addr(addr) is inside the same super-page allocation
         // as addr; reading 32 B there is in-bounds (I6) — for a dedicated
         // region the read lands in the region itself and the validation
         // below will fail, routing to the slow path.
-        let meta = unsafe { ptr::read_unaligned(meta_ptr.cast::<alloc_core::superpage::SpanMeta>()) };
+        let meta =
+            unsafe { ptr::read_unaligned(meta_ptr.cast::<alloc_core::superpage::SpanMeta>()) };
         if meta.state == alloc_core::superpage::SpanState::Active as u32
             && (meta.reserved[1] as usize) < self.heaps.len()
         {
@@ -201,11 +204,14 @@ impl<B: BaseAlloc> Registry<B> {
                 .bookkeeping
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            bk.dedicated.iter().position(|(r, _)| r.contains(addr)).map(|p| {
-                // proven bound: p < dedicated.len()
-                #[allow(clippy::indexing_slicing)]
-                bk.dedicated.swap_remove(p)
-            })
+            bk.dedicated
+                .iter()
+                .position(|(r, _)| r.contains(addr))
+                .map(|p| {
+                    // proven bound: p < dedicated.len()
+                    #[allow(clippy::indexing_slicing)]
+                    bk.dedicated.swap_remove(p)
+                })
         };
         if let Some((region, owner)) = dedicated_free {
             #[allow(clippy::indexing_slicing)]

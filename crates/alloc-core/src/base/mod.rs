@@ -9,13 +9,13 @@
 use core::num::NonZeroUsize;
 use core::ptr::NonNull;
 
-pub mod staticbase;
 #[cfg(unix)]
 pub mod mmap;
+pub mod staticbase;
 
-pub use staticbase::StaticBase;
 #[cfg(unix)]
 pub use mmap::MmapBase;
+pub use staticbase::StaticBase;
 
 /// A reserved address range: `[start, start + bytes)`. A handle, not a
 /// reference — converting `start` to a pointer is the caller's audited
@@ -161,7 +161,12 @@ pub trait BaseAlloc: Sync {
     /// - [`BaseError::Unsupported`]: backend has no decommit (v0 default)
     /// - [`BaseError::OutOfMemory`]: OS advice call failed
     #[allow(unsafe_code)] // ADR-0007 budget: default no-op, no unsafe ops
-    unsafe fn decommit(&self, _region: Region, _offset: usize, _len: NonZeroUsize) -> Result<(), BaseError> {
+    unsafe fn decommit(
+        &self,
+        _region: Region,
+        _offset: usize,
+        _len: NonZeroUsize,
+    ) -> Result<(), BaseError> {
         Err(BaseError::Unsupported)
     }
 }

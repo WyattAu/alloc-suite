@@ -77,5 +77,7 @@ fn local_and_foreign_frees_mixed() {
     });
     foreign.join().expect("foreign frees ok");
     // post: registry functional
-    assert!(reg.alloc(std::alloc::Layout::from_size_align(64, 8).expect("valid")).is_ok());
+    assert!(reg
+        .alloc(std::alloc::Layout::from_size_align(64, 8).expect("valid"))
+        .is_ok());
 }

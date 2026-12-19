@@ -18,7 +18,6 @@ use core::sync::atomic::AtomicU8;
 use alloc_core::base::StaticBase;
 use alloc_st::StAlloc;
 
-
 /// 2 MiB-aligned, zeroed, leaked-for-'static backing (fresh per call).
 /// 4 MiB: one 2 MiB super-page plus metadata room (the 2 MiB
 /// single-chunk embedded config is S3.12's problem, not the engine's).
@@ -51,7 +50,9 @@ fn schedule() -> Vec<(usize, usize)> {
     let mut s = 0x5EEDu64;
     let mut out = Vec::new();
     for _ in 0..n {
-        s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         let idx = ((s >> 33) as usize) % sizes.len();
         out.push((sizes.get(idx).copied().unwrap_or(16), 8));
     }

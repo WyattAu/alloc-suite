@@ -8,11 +8,11 @@
 // Test ergonomics: expect is the assertion mechanism in tests.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 #![allow(clippy::cast_possible_truncation)] // pattern indices are small
-// NOTE: these tests drive StaticBase directly (no global wrapper). If a
-// future test installs GlobalStAlloc, the suite MUST run with
-// --test-threads=1: the global allocator is single-threaded by contract
-// (REQ-ST-005; parallel harness threads racing it corrupt the registry —
-// observed 2026-12-16, diagnostic panic fired with full values).
+                                            // NOTE: these tests drive StaticBase directly (no global wrapper). If a
+                                            // future test installs GlobalStAlloc, the suite MUST run with
+                                            // --test-threads=1: the global allocator is single-threaded by contract
+                                            // (REQ-ST-005; parallel harness threads racing it corrupt the registry —
+                                            // observed 2026-12-16, diagnostic panic fired with full values).
 
 use core::sync::atomic::AtomicU8;
 
@@ -112,7 +112,9 @@ fn class_separation_via_span_meta() {
 #[test]
 fn large_objects_take_the_dedicated_path() {
     let mut heap = heap();
-    let big = heap.alloc(layout(8192, 8)).expect("large alloc (> MAX_SMALL)");
+    let big = heap
+        .alloc(layout(8192, 8))
+        .expect("large alloc (> MAX_SMALL)");
     assert_ne!(big.as_ptr().addr(), 0);
     // SAFETY: live allocation.
     unsafe { big.as_ptr().write_bytes(0x5A, 8192) };
@@ -124,7 +126,9 @@ fn large_objects_take_the_dedicated_path() {
         heap.dealloc(over_aligned, layout(128, 8192));
     }
     // reallocation succeeds after frees
-    let _ = heap.alloc(layout(8192, 8)).expect("dedicated path recycled");
+    let _ = heap
+        .alloc(layout(8192, 8))
+        .expect("dedicated path recycled");
 }
 
 #[test]
@@ -215,7 +219,12 @@ fn remote_partial_free_keeps_live_blocks_usable() {
     for (i, b) in blocks.iter().skip(6).enumerate() {
         // SAFETY: live block, first byte readable
         let got = unsafe { *b.as_ptr() };
-        assert_eq!(got, (i + 6) as u8 + 1, "live block {} intact after remote partial free", i + 6);
+        assert_eq!(
+            got,
+            (i + 6) as u8 + 1,
+            "live block {} intact after remote partial free",
+            i + 6
+        );
     }
     // freeing the remaining 10 locally empties the span -> retire
     for b in blocks.iter().skip(6) {
@@ -252,11 +261,15 @@ fn zst_returns_dangling_aligned() {
 fn reserve_directly_uses_base_geometry() {
     // geometry spot-check: BaseAlloc::reserve at 2 MiB align on the
     // aligned backing honors the contract (I5)
-    use core::num::NonZeroUsize;
     use alloc_core::base::BaseAlloc;
+    use core::num::NonZeroUsize;
     let base = StaticBase::wrap(aligned_backing()).expect("wraps");
     let r = base
         .reserve(NonZeroUsize::new(1024).expect("nonzero"), 21)
         .expect("2 MiB-aligned reservation");
-    assert_eq!(r.start() % (2 * 1024 * 1024), 0, "I5 honored by aligned backing");
+    assert_eq!(
+        r.start() % (2 * 1024 * 1024),
+        0,
+        "I5 honored by aligned backing"
+    );
 }

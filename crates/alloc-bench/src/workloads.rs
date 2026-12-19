@@ -218,11 +218,7 @@ fn handoff(rng: &mut SplitMix64, peers: &[Tx], msg: Msg) {
 
 /// Shared MT driver: wires channels, spawns `threads` workers running
 /// `body`, sums executed ops, warns (stderr) if any worker panicked.
-fn mt_driver(
-    threads: u32,
-    ctx: &RunCtx,
-    body: fn(&Rx, &[Tx], &RunCtx, u32) -> u64,
-) -> u64 {
+fn mt_driver(threads: u32, ctx: &RunCtx, body: fn(&Rx, &[Tx], &RunCtx, u32) -> u64) -> u64 {
     let txs: Vec<Tx> = (0..threads)
         .map(|_| std::sync::mpsc::channel::<Msg>().0)
         .collect();
@@ -428,7 +424,8 @@ fn vec_matrix(ctx: &RunCtx) -> u64 {
     for _ in 0..cycles {
         for v in &mut vs {
             while v.len() < GROW_TO {
-                #[allow(clippy::cast_possible_truncation)] // u8 payload byte, truncation is the point
+                #[allow(clippy::cast_possible_truncation)]
+                // u8 payload byte, truncation is the point
                 let b = rng.next_u64() as u8;
                 v.push(b);
             }
@@ -503,7 +500,11 @@ fn sh6bench(ctx: &RunCtx) -> u64 {
 fn sh8bench(ctx: &RunCtx) -> u64 {
     mt_driver(ctx.threads, ctx, |rx, _peers, ctx, tid| {
         let mut rng = SplitMix64::new(ctx.seed ^ u64::from(tid).wrapping_mul(GOLDEN));
-        let mut ops = sh6_rounds(&mut rng, 256, ctx.ops / (256 * u64::from(ctx.threads.max(1))));
+        let mut ops = sh6_rounds(
+            &mut rng,
+            256,
+            ctx.ops / (256 * u64::from(ctx.threads.max(1))),
+        );
         drain_inbox(rx, &mut ops);
         ops
     })
@@ -613,22 +614,41 @@ mod tests {
 
     #[test]
     fn churn_executes_budget() {
-        let ctx = RunCtx { ops: 4_000, seed: 1, threads: 1 };
+        let ctx = RunCtx {
+            ops: 4_000,
+            seed: 1,
+            threads: 1,
+        };
         let ops = churn_st(&ctx);
-        assert!((3_990..=4_010).contains(&ops), "churn ops off budget: {ops}");
+        assert!(
+            (3_990..=4_010).contains(&ops),
+            "churn ops off budget: {ops}"
+        );
     }
 
     #[test]
     fn vec_matrix_executes_budget() {
-        let ctx = RunCtx { ops: 100_000, seed: 2, threads: 1 };
+        let ctx = RunCtx {
+            ops: 100_000,
+            seed: 2,
+            threads: 1,
+        };
         let ops = vec_matrix(&ctx);
         assert!(ops > 50_000, "vec_matrix ops too low: {ops}");
     }
 
     #[test]
     fn churn_is_budget_stable_across_seeds() {
-        let a = churn_st(&RunCtx { ops: 8_000, seed: 11, threads: 1 });
-        let b = churn_st(&RunCtx { ops: 8_000, seed: 12, threads: 1 });
+        let a = churn_st(&RunCtx {
+            ops: 8_000,
+            seed: 11,
+            threads: 1,
+        });
+        let b = churn_st(&RunCtx {
+            ops: 8_000,
+            seed: 12,
+            threads: 1,
+        });
         assert_eq!(a, b, "op count must be seed-independent");
     }
 }

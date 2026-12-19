@@ -112,12 +112,16 @@ impl BaseAlloc for MmapBase {
         if align_log2 > MAX_ALIGN_LOG2 {
             return Err(BaseError::Unsupported);
         }
-        let align = 1_usize.checked_shl(align_log2.min(31)).ok_or(BaseError::Overflow)?;
+        let align = 1_usize
+            .checked_shl(align_log2.min(31))
+            .ok_or(BaseError::Overflow)?;
         let align = align.max(PAGE);
         // over-reserve: bytes + align headroom guarantees an aligned
         // start inside the mapping; both trims are page-aligned.
         let over = bytes.get().checked_add(align).ok_or(BaseError::Overflow)?;
-        let over_page = over.checked_next_multiple_of(PAGE).ok_or(BaseError::Overflow)?;
+        let over_page = over
+            .checked_next_multiple_of(PAGE)
+            .ok_or(BaseError::Overflow)?;
         let over_len = NonZeroUsize::new(over_page).ok_or(BaseError::Overflow)?;
 
         let reserved = Self::sys_reserve(over_len)?;

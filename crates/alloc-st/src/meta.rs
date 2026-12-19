@@ -27,7 +27,11 @@ impl<T: Copy> MetaVec<T> {
     /// Empty vector; allocates nothing until first push.
     #[must_use]
     pub const fn new() -> Self {
-        Self { ptr: NonNull::dangling(), len: 0, cap: 0 }
+        Self {
+            ptr: NonNull::dangling(),
+            len: 0,
+            cap: 0,
+        }
     }
 
     /// Number of live elements.
@@ -161,7 +165,11 @@ impl<T: Copy> MetaVec<T> {
     /// Double the capacity through `base`; old region leaks (ADR-0012).
     #[allow(unsafe_code)] // ADR-0011 extension: region copy
     fn grow<B: BaseAlloc>(&mut self, base: &B) -> Result<(), StError> {
-        let new_cap = if self.cap == 0 { 4 } else { self.cap.saturating_mul(2) };
+        let new_cap = if self.cap == 0 {
+            4
+        } else {
+            self.cap.saturating_mul(2)
+        };
         let bytes = new_cap
             .checked_mul(core::mem::size_of::<T>())
             .ok_or(StError::Oom)?;
@@ -172,9 +180,7 @@ impl<T: Copy> MetaVec<T> {
                 align_log2,
             )
             .map_err(|_| StError::Oom)?;
-        let new_ptr = region
-            .base_ptr()
-            .cast::<T>();
+        let new_ptr = region.base_ptr().cast::<T>();
         // SAFETY: new region holds at least len elements (bytes ≥
         // len * size_of::<T>()); old and new regions are disjoint;
         // old elements are Copy. Count 0 skips: even an empty copy must
