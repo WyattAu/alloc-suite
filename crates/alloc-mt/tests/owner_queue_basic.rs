@@ -91,3 +91,12 @@ fn drain_then_is_empty_then_push_again() {
     assert!(!q.is_empty(), "post-drain push re-arms");
     assert_eq!(q.drain_swap(), 1);
 }
+
+#[test]
+fn default_constructors_are_empty_queues() {
+    let q = OwnerQueue::default();
+    assert!(q.is_empty());
+    assert_eq!(q.drain_swap(), NIL);
+    let n = alloc_mt::remote::Node::default();
+    assert_eq!(n.next.load(core::sync::atomic::Ordering::Relaxed), NIL);
+}

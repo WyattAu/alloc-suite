@@ -147,3 +147,43 @@ fn atomic_ordering_smoke() {
     let a = AtomicU8::new(7);
     assert_eq!(a.load(Ordering::Acquire), 7);
 }
+
+#[test]
+fn owner_drains_a_multi_node_chain() {
+    // Four blocks freed from a foreign heap chain onto the owner; the
+    // owner's next alloc drains the whole multi-node chain and every
+    // block is reusable afterwards.
+    let reg = leaked_two_heap_registry();
+    let layout = core::alloc::Layout::from_size_align(4096, 8).expect("layout");
+    let mut addrs = Vec::new();
+    for _ in 0..4 {
+        let p = reg.alloc(layout).expect("alloc on owner heap");
+        addrs.push(p.as_ptr().addr());
+    }
+    // SAFETY: live blocks; foreign frees chain-queue to the owner.
+    std::thread::spawn(move || {
+        for addr in &addrs {
+            let p = core::ptr::NonNull::new(*addr as *mut u8).expect("addr non-null");
+            // SAFETY: live block freed exactly once.
+            unsafe { reg.dealloc(p, layout) };
+        }
+    })
+    .join()
+    .expect("foreign frees join");
+    // the owner drains the 4-node chain here, then serves fresh blocks
+    for _ in 0..4 {
+        let p = reg.alloc(layout).expect("alloc after drain");
+        // SAFETY: live block freed exactly once.
+        unsafe { reg.dealloc(p, layout) };
+    }
+}
+
+#[cfg(feature = "mmap")]
+#[test]
+fn mmap_registry_constructs_and_serves() {
+    let reg: Registry<alloc_core::base::MmapBase> = Registry::mmap(2);
+    let layout = core::alloc::Layout::from_size_align(4096, 8).expect("layout");
+    let p = reg.alloc(layout).expect("mmap registry alloc");
+    // SAFETY: live block freed exactly once.
+    unsafe { reg.dealloc(p, layout) };
+}

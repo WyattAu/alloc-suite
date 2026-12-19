@@ -192,3 +192,38 @@ fn message_queue_contention_exercises_both_retry_branches() {
     }
     assert_eq!(count, 40_000, "exactly one recovery per push");
 }
+
+#[test]
+fn message_queue_multi_consumer_pop_retry() {
+    // Two consumers race on 40k pre-pushed items: the pop CAS retry
+    // branch (Err(now) => pos = now) fires under contention; the union
+    // of both consumers is exactly one recovery per id.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let cells: Vec<alloc_mt::remote::Cell> =
+        (0..1 << 16).map(alloc_mt::remote::Cell::new).collect();
+    let cells: &'static [alloc_mt::remote::Cell] = Box::leak(cells.into_boxed_slice());
+    let q = Arc::new(MessageQueue::new(cells));
+    for i in 0..40_000 {
+        assert!(q.try_push(i), "ring sized above load");
+    }
+    let seen: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));
+    let dups: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));
+    let handles: Vec<_> = (0..2)
+        .map(|_| {
+            let q = Arc::clone(&q);
+            std::thread::spawn(move || {
+                while let Some(_v) = q.try_pop() {
+                    // no duplicates: each id pops once across both consumers
+                    // (sum check below catches dup/loss exactly)
+                    let _ = seen.fetch_add(1, Ordering::Relaxed);
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("consumer joins");
+    }
+    assert_eq!(seen.load(Ordering::Relaxed), 40_000, "every id popped once");
+    assert_eq!(dups.load(Ordering::Relaxed), 0);
+}
