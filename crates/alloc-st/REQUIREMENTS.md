@@ -76,3 +76,7 @@ structurally.
 | 2026-12-16 | miri | st_basic post-MetaVec/bump refactor | **caught: `swap_remove(last)` issued copy_nonoverlapping with identical ranges (UB by contract)** — fixed by skipping the tail move; re-run in progress |
 | 2026-12-15 | miri | st_replay | **NOT CLAIMED** — interpretation cost on the 2 MiB zeroed backings does not converge (hours for 8 ops); native determinism tests cover the property, st_basic miri covers every engine path |
 | 2026-12-16 | kani | K6 chain coverage (permutation + termination, cs ∈ {8,16}) | **VERIFICATION SUCCESSFUL** (0.67.0) |
+| 2026-12-19 | refactor | **ADR-0013 landed** (`08504d9`): heads[sid]/used[sid] heap-side truth; seam shrunk to 4 fns | four latent defects fixed (meta used_slots unmaintained; available push-only; dead-sid meta stamping; dedicated flag never true) — all divergent-metadata class |
+| 2026-12-19 | kani | K1–K7 incl. new K7 heap-side pop/push balance | **VERIFICATION SUCCESSFUL** (0.67.0) |
+| 2026-12-19 | unit | st_basic 12 (incl. available-consumed + remote-partial-free regressions), workspace 48/48 | green; clippy pedantic clean |
+| 2026-12-19 | miri | ADR-0013 engine (post-`08504d9`) | pending — scheduled after the 2abb983 certification run completes on host01 |
