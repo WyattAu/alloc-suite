@@ -205,11 +205,12 @@ fn remote_partial_free_keeps_live_blocks_usable() {
         // SAFETY: live block
         unsafe { b.as_ptr().write_bytes(i as u8 + 1, 8) };
     }
-    // remote-free the first 6 blocks as an address chain
+    // remote-free the first 6 blocks as an address chain (next-pointers
+    // written through each block's OWN provenance-carrying pointer)
     let mut chain = usize::MAX;
     for b in blocks.iter().take(6) {
         let addr = b.as_ptr().addr();
-        ptr_write_next(addr, chain); // queue exactly once (live block)
+        ptr_write_next(b.as_ptr(), chain); // queue exactly once (live block)
         chain = addr;
     }
     // SAFETY: chain holds 6 live blocks queued exactly once
@@ -244,10 +245,17 @@ fn remote_partial_free_keeps_live_blocks_usable() {
 }
 
 /// Write a chain next-pointer into a block's first usize bytes (the
-/// remote-free chain convention, `usize::MAX` = end).
-fn ptr_write_next(addr: usize, next: usize) {
-    // SAFETY: addr is a live 4096-byte block owned by the test
-    unsafe { (addr as *mut usize).write_unaligned(next) };
+/// remote-free chain convention, `usize::MAX` = end). Takes the
+/// provenance-carrying block pointer: writing through an integer
+/// address is a strict-provenance violation (miri caught this — the
+/// ENGINE re-derives provenance from the registry's `base_ptr` when it
+/// walks the chain, but the chain BUILDER must write through its own
+/// live pointer).
+fn ptr_write_next(block: *mut u8, next: usize) {
+    // SAFETY: block is a live 4096-byte allocation owned by the test;
+    // its first usize bytes are write-private until the chain is handed
+    // to free_remote_chain.
+    unsafe { block.cast::<usize>().write_unaligned(next) };
 }
 
 #[test]

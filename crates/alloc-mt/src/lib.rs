@@ -23,12 +23,12 @@ pub mod remote;
 
 pub use heap::Registry;
 
-#[cfg(feature = "loom")]
+#[cfg(loom)]
 pub(crate) mod sync {
     pub use loom::sync::atomic::{AtomicUsize, Ordering};
 }
 
-#[cfg(not(feature = "loom"))]
+#[cfg(not(loom))]
 pub(crate) mod sync {
     pub use core::sync::atomic::{AtomicUsize, Ordering};
 }

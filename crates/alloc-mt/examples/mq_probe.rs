@@ -1,3 +1,5 @@
+//! Single-threaded smoke probe for `MessageQueue`: pushes past capacity,
+//! pops everything back. Found the ADR-0014 livelock in seconds.
 use alloc_mt::remote::{Cell, MessageQueue};
 
 fn main() {

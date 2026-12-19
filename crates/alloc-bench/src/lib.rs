@@ -28,7 +28,12 @@ pub mod rng;
 pub mod runner;
 pub mod workloads;
 
-#[cfg(any(feature = "global-st", feature = "global-mimalloc"))]
+// `not(test)`: cargo test runs tests as parallel in-process threads;
+// installing a single-threaded global allocator (REQ-ST-005) there
+// corrupts the engine registry and fires the K7 coherence oracle
+// (observed 2026-12-19). The allocators are for bench RUNS, which set
+// --test-threads/--st-only explicitly.
+#[cfg(all(any(feature = "global-st", feature = "global-mimalloc"), not(test)))]
 mod global;
 
 pub use runner::{SuiteResult, WorkloadResult};

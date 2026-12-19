@@ -45,17 +45,6 @@ pub unsafe fn write_meta(meta_ptr: *mut u8, meta: SpanMeta) {
     unsafe { ptr::write_unaligned(meta_ptr.cast::<SpanMeta>(), meta) }
 }
 
-/// Read a full `SpanMeta` at `meta_ptr`.
-///
-/// # Safety
-/// `meta_ptr` must be the metadata address of a live span, derived via
-/// `with_addr` from the super-page's provenance-carrying pointer.
-#[allow(unsafe_code)] // ADR-0011 budget: read-side of seam 4/4
-pub unsafe fn read_meta(meta_ptr: *mut u8) -> SpanMeta {
-    // SAFETY: see write_meta.
-    unsafe { ptr::read_unaligned(meta_ptr.cast::<SpanMeta>()) }
-}
-
 /// Build a span's initial freelist: slots `0..slots`, chained in order.
 ///
 /// # Safety

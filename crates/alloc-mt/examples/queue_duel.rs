@@ -11,7 +11,7 @@
 //! owner drains everything. Wall-clock min of `rounds` runs, pinned by
 //! the caller. Reports ns/enqueue per design.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Barrier};
 use std::time::Instant;
 

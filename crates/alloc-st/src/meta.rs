@@ -40,12 +40,6 @@ impl<T: Copy> MetaVec<T> {
         self.len
     }
 
-    /// True when empty.
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
     /// Element `i` if present (no panic).
     #[must_use]
     #[allow(unsafe_code)] // ADR-0011 extension: element read
@@ -90,11 +84,6 @@ impl<T: Copy> MetaVec<T> {
     /// Iterator over live elements.
     pub fn iter(&self) -> core::slice::Iter<'_, T> {
         self.as_slice().iter()
-    }
-
-    /// Mutable iterator over live elements.
-    pub fn iter_mut(&mut self) -> core::slice::IterMut<'_, T> {
-        self.as_mut_slice().iter_mut()
     }
 
     /// Append `v`, reserving from `base` when full.
@@ -150,16 +139,6 @@ impl<T: Copy> MetaVec<T> {
             self.len = last;
             Some(victim)
         }
-    }
-
-    /// First index matching `f`.
-    pub fn position(&self, f: impl FnMut(&T) -> bool) -> Option<usize> {
-        self.as_slice().iter().position(f)
-    }
-
-    /// Last index matching `f`.
-    pub fn rposition(&self, f: impl FnMut(&T) -> bool) -> Option<usize> {
-        self.as_slice().iter().rposition(f)
     }
 
     /// Double the capacity through `base`; old region leaks (ADR-0012).

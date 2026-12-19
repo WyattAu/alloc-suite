@@ -6,8 +6,6 @@
 #![cfg(not(target_family = "wasm"))]
 #![allow(clippy::expect_used)] // test ergonomics
 
-use std::sync::Arc;
-
 use alloc_mt::Registry;
 
 #[test]

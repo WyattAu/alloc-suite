@@ -6,7 +6,7 @@
 //! Run: `cargo test -p alloc-mt --features loom --test remote_loom`
 //! (CI runs it nightly).
 
-#![cfg(feature = "loom")]
+#![cfg(loom)]
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use loom::sync::Arc;

@@ -29,8 +29,8 @@ alloc-st = { path = "../alloc-st", default-features = false, features = ["global
 
 [features]
 default = []
-# Enables the loom concurrency models (tests/remote_loom.rs).
-loom = ["dep:loom"]
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-loom = { version = "0.7", optional = true }
+
+[dev-dependencies]
+loom = "0.7"

@@ -46,3 +46,20 @@ jobs:
           kani-version: "0.67.0"
           command: "cargo-kani"
           args: "-p alloc-core --all-features"
+
+  # alloc-mt's loom models live in tests/remote_loom.rs (integration),
+  # which rust-kit's --lib-only loom job does not reach. Gating on the
+  # cfg flag (not a cargo feature): a feature-enabled loom without the
+  # flag swaps lib atomics for loom's runtime and plain tests panic
+  # outside the model runner (observed 2026-12-19, CI test job).
+  loom-mt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: loom models (alloc-mt remote-free queues)
+        run: RUSTFLAGS="--cfg loom" cargo test --release -p alloc-mt --test remote_loom -- --test-threads=1

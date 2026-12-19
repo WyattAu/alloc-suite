@@ -81,7 +81,7 @@ impl<B: BaseAlloc> Registry<B> {
         let n = n.max(1);
         let mut heaps = Vec::with_capacity(n);
         for i in 0..n {
-            let mut engine = StAlloc::new(base(i));
+            let engine = StAlloc::new(base(i));
             #[allow(clippy::cast_possible_truncation)] // heap count ≤ u32::MAX by contract
             engine.set_owner_tag(i as u32);
             heaps.push(HeapSlot {
@@ -221,18 +221,6 @@ impl<B: BaseAlloc> Registry<B> {
             unsafe { (*slot.engine.get()).dealloc(ptr, layout) };
             let _ = region;
         }
-    }
-
-    /// The heap ordinal owning super-page base `sp_base`, if registered.
-    /// Returns a copy: the guard must not escape (E0515).
-    fn superowners_for(&self, sp_base: usize) -> Option<(usize, usize)> {
-        self.bookkeeping
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .superowners
-            .iter()
-            .find(|(start, _)| *start == sp_base)
-            .copied()
     }
 
     /// Sync this heap's engine inventory (super-page starts, dedicated
