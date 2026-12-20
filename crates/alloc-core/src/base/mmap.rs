@@ -154,3 +154,73 @@ impl BaseAlloc for MmapBase {
         Self::sys_trim(region.base_ptr().as_ptr(), len);
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)] // test assertions
+mod placement_tests {
+    use super::MmapBase;
+    #[allow(clippy::ref_option)]
+    fn place(r0: usize, o: usize, b: usize, a: usize) -> Option<(usize, usize, usize, usize)> {
+        MmapBase::placement(r0, o, b, a)
+    }
+
+    // Table-driven arm coverage for the pure placement arithmetic
+    // (kani-proven as K5; these give fast native regression pins and
+    // clear the instrumented-line debt filed in ROADMAP §12). Arms 2
+    // (head checked_sub) and 7 (tail checked_sub) are structurally
+    // unreachable — next_multiple_of rounds UP and tail_start ≤ map_end
+    // is checked before them — they stay defensive.
+
+    #[test]
+    fn normal_placement_trims_both_sides() {
+        // r0 = 4096, align 4096 → start = r0, head = 0; bytes 8192 →
+        // tail_start = end, tail_len = 0.
+        let (start, head, tail_start, tail_len) = place(4096, 3 * 4096, 8192, 4096).expect("fits");
+        assert_eq!((start, head, tail_start, tail_len), (4096, 0, 12288, 4096));
+        // unaligned base: head trims to the next page multiple
+        let (start, head, tail_start, tail_len) = place(4100, 3 * 4096, 4096, 4096).expect("fits");
+        assert_eq!(start, 8192);
+        assert_eq!(head, start - 4100);
+        assert!(tail_len > 0, "tail trimmed page-aligned");
+        let _ = tail_start;
+    }
+
+    #[test]
+    fn align_next_multiple_overflow_returns_none() {
+        // r0 + rounding past usize::MAX
+        assert_eq!(place(usize::MAX - 1, 8192, 16, 4), None);
+    }
+
+    #[test]
+    fn start_plus_bytes_overflow_returns_none() {
+        // align 1: first arm passes; start near MAX + bytes wraps
+        let r0 = usize::MAX - 8;
+        assert_eq!(place(r0, usize::MAX - r0, 64, 1), None);
+    }
+
+    #[test]
+    fn tail_page_round_overflow_returns_none() {
+        // t computable but t.next_multiple_of(PAGE) rounds past MAX:
+        // r0 = MAX-200, map_end = MAX exactly, t = MAX-50 sits mid-page
+        // so its page-round exceeds MAX → None.
+        let r0 = usize::MAX - 200;
+        let over = 200; // map_end = MAX exactly
+        let bytes = 150; // t = MAX - 50, not page-aligned
+        assert_eq!(place(r0, over, bytes, 1), None);
+    }
+
+    #[test]
+    fn map_end_overflow_returns_none() {
+        // align 1 keeps arm 1 quiet; r0 + over_page wraps
+        let r0 = usize::MAX - 4;
+        assert_eq!(place(r0, 16, 4, 1), None);
+    }
+
+    #[test]
+    fn bytes_beyond_reservation_returns_none() {
+        // tail_start > map_end: requested bytes exceed the over-reserved
+        // window (defensively unreachable from reserve(), which sizes
+        // over_page from bytes — pinned here as the contract).
+        assert_eq!(place(4096, 2 * 4096, 16 * 4096, 1), None);
+    }
+}

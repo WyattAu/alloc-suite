@@ -804,6 +804,14 @@ impl<B: BaseAlloc> StAlloc<B> {
         self.superpages.len()
     }
 
+    /// Live dedicated regions (diagnostics: lets the multithreaded
+    /// front-end's sync gate detect new dedicated regions without
+    /// materializing the Vec).
+    #[must_use]
+    pub fn dedicated_region_count(&self) -> usize {
+        self.dedicated.len()
+    }
+
     /// Starts of all reserved super-pages (registration surface for the
     /// multithreaded front-end: alloc-mt syncs these into its ownership
     /// bookkeeping so foreign frees resolve).

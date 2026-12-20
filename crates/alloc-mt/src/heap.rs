@@ -41,6 +41,9 @@ struct HeapSlot<B> {
     /// Last super-page count seen at sync — bookkeeping lock is taken
     /// only when the count changes.
     synced_pages: AtomicUsize,
+    /// Last dedicated-region count seen at sync (the pages-only gate
+    /// skipped dedicated-region registration forever — see `sync()`).
+    synced_dedicated: AtomicUsize,
 }
 
 /// The multithreaded allocator front-end over `MmapBase`.
@@ -88,6 +91,7 @@ impl<B: BaseAlloc> Registry<B> {
                 engine: UnsafeCell::new(engine),
                 chain: AtomicUsize::new(usize::MAX),
                 synced_pages: AtomicUsize::new(0),
+                synced_dedicated: AtomicUsize::new(0),
             });
         }
         Self {
@@ -133,7 +137,15 @@ impl<B: BaseAlloc> Registry<B> {
         let slot = &self.heaps[mine];
         // SAFETY: the engine is touched only by its owner ordinal
         // (single-owner contract; this thread holds it now).
-        unsafe { (*slot.engine.get()).alloc(layout) }
+        let res = unsafe { (*slot.engine.get()).alloc(layout) };
+        // Post-alloc sync: a dedicated region (or super-page) created by
+        // THIS alloc registers immediately — otherwise a block that is
+        // foreign-freed before any further owner alloc leaks silently
+        // (the bookkeeping scan would miss it).
+        if res.is_ok() {
+            self.sync(mine);
+        }
+        res
     }
 
     /// Free a previous allocation. Local blocks free directly; foreign
@@ -233,8 +245,16 @@ impl<B: BaseAlloc> Registry<B> {
         #[allow(clippy::indexing_slicing)]
         let slot = &self.heaps[mine];
         // SAFETY: owner-ordinal engine access (single-owner contract).
+        // The gate tracks BOTH inventories: a dedicated region created
+        // without a new super-page never bumps `superpage_count`, and
+        // the old pages-only early-out skipped its registration forever
+        // (silent leak on foreign dedicated frees — found 2026-12-20 by
+        // the coverage pass's observation hook).
         let count = unsafe { (*slot.engine.get()).superpage_count() };
-        if slot.synced_pages.load(Ordering::Acquire) == count {
+        let dcount = unsafe { (*slot.engine.get()).dedicated_region_count() };
+        if slot.synced_pages.load(Ordering::Acquire) == count
+            && slot.synced_dedicated.load(Ordering::Acquire) == dcount
+        {
             return;
         }
         let (starts, dedics) = unsafe {
@@ -256,6 +276,7 @@ impl<B: BaseAlloc> Registry<B> {
             }
         }
         slot.synced_pages.store(count, Ordering::Release);
+        slot.synced_dedicated.store(dcount, Ordering::Release);
     }
 
     /// Owner-side drain: completes queued frees on heap `ordinal`.
@@ -270,6 +291,18 @@ impl<B: BaseAlloc> Registry<B> {
             // this heap (queued via dealloc's remote path, exactly once).
             unsafe { (*slot.engine.get()).free_remote_chain(head) };
         }
+    }
+
+    /// Dedicated regions registered across all heaps (diagnostics; a
+    /// foreign-thread dedicated free must drop its entry via the
+    /// slow-route `swap_remove` — the count falling proves the route).
+    #[must_use]
+    pub fn dedicated_region_count(&self) -> usize {
+        self.bookkeeping
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .dedicated
+            .len()
     }
 
     /// Reserved super-pages across all heaps (diagnostics).

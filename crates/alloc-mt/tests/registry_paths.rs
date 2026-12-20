@@ -72,6 +72,11 @@ fn dedicated_region_frees_through_the_slow_route() {
     let layout = core::alloc::Layout::from_size_align(256 * 1024, 16).expect("layout");
     let big = reg.alloc(layout).expect("dedicated alloc");
     let big_addr = big.as_ptr().addr();
+    assert_eq!(
+        reg.dedicated_region_count(),
+        1,
+        "the dedicated region is registered in bookkeeping"
+    );
 
     // SAFETY: live dedicated allocation; freed exactly once, from a
     // different thread (different sticky heap when tickets differ). The
@@ -87,6 +92,12 @@ fn dedicated_region_frees_through_the_slow_route() {
     .expect("join");
     let _ = h;
 
+    // the slow route FIRED: the bookkeeping entry was swap-removed
+    assert_eq!(
+        reg.dedicated_region_count(),
+        0,
+        "foreign dedicated free removed the bookkeeping entry"
+    );
     // the region is gone from bookkeeping: the same size allocates
     // cleanly again
     let again = reg.alloc(layout).expect("re-alloc after dedicated free");
