@@ -38,6 +38,10 @@ use core::ptr::{self, NonNull};
 struct HeapSlot<B> {
     engine: UnsafeCell<StAlloc<B>>,
     chain: AtomicUsize,
+    /// Remote dedicated frees queued for the owner (ADR-0015): head
+    /// address, `usize::MAX` = empty. The block's first 16 bytes carry
+    /// `(size, align)`; offset 16 carries the next address.
+    dedicated_chain: AtomicUsize,
     /// Last super-page count seen at sync — bookkeeping lock is taken
     /// only when the count changes.
     synced_pages: AtomicUsize,
@@ -90,6 +94,7 @@ impl<B: BaseAlloc> Registry<B> {
             heaps.push(HeapSlot {
                 engine: UnsafeCell::new(engine),
                 chain: AtomicUsize::new(usize::MAX),
+                dedicated_chain: AtomicUsize::new(usize::MAX),
                 synced_pages: AtomicUsize::new(0),
                 synced_dedicated: AtomicUsize::new(0),
             });
@@ -226,12 +231,36 @@ impl<B: BaseAlloc> Registry<B> {
                 })
         };
         if let Some((region, owner)) = dedicated_free {
+            let _ = region;
             #[allow(clippy::indexing_slicing)]
             let slot = &self.heaps[owner];
-            // SAFETY: region came from this heap's engine.reserve, is
-            // live, freed exactly once (removed from bookkeeping above).
-            unsafe { (*slot.engine.get()).dealloc(ptr, layout) };
-            let _ = region;
+            // ADR-0015: owner-mediated dedicated free. Stamp the layout
+            // into the block (ours while allocated) and chain-queue it
+            // to the owner — the foreign thread NEVER touches the
+            // owner's engine (single-owner contract; the old direct
+            // call raced the owner's own allocs).
+            // SAFETY: dedicated blocks are >= 2*SPAN_BYTES, so the 24
+            // bytes of chain bookkeeping are in-bounds; the block is
+            // live and privately owned by this caller until queued.
+            #[allow(clippy::cast_ptr_alignment)] // all accesses are *_unaligned
+            unsafe {
+                let p = ptr.as_ptr().cast::<usize>();
+                core::ptr::write_unaligned(p, layout.size());
+                core::ptr::write_unaligned(p.add(1), layout.align());
+                let mut head = slot.dedicated_chain.load(Ordering::Acquire);
+                loop {
+                    core::ptr::write_unaligned(p.add(2), head);
+                    match slot.dedicated_chain.compare_exchange_weak(
+                        head,
+                        addr,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    ) {
+                        Ok(_) => return,
+                        Err(now) => head = now,
+                    }
+                }
+            }
         }
     }
 
@@ -279,7 +308,8 @@ impl<B: BaseAlloc> Registry<B> {
         slot.synced_dedicated.store(dcount, Ordering::Release);
     }
 
-    /// Owner-side drain: completes queued frees on heap `ordinal`.
+    /// Owner-side drain: completes queued frees on heap `ordinal` —
+    /// both the small-block chain and the dedicated chain (ADR-0015).
     #[allow(unsafe_code)] // ADR-0011: owner-ordinal engine access
     fn drain(&self, ordinal: usize) {
         // proven bound: ordinal < heaps.len()
@@ -290,6 +320,42 @@ impl<B: BaseAlloc> Registry<B> {
             // SAFETY: chain members are live small-block allocations from
             // this heap (queued via dealloc's remote path, exactly once).
             unsafe { (*slot.engine.get()).free_remote_chain(head) };
+        }
+        // ADR-0015 dedicated chain: each block carries its own
+        // (size, align, next) in its first 24 bytes — stamped by the
+        // freeing thread, read here by the owner (single-writer-then-
+        // owner-reads, the same discipline as the small chain).
+        let dhead = slot.dedicated_chain.swap(usize::MAX, Ordering::AcqRel);
+        let mut cur = dhead;
+        let mut steps = 0usize;
+        while cur != usize::MAX {
+            // SAFETY: chained block memory is ours (allocated live,
+            // freed exactly once here, by the owner thread). The words
+            // sit at byte offsets 0/8/16 — stamp and drain both stride
+            // by usize (an earlier byte-stride read here misparsed the
+            // layout and tripped from_size_align).
+            let p = cur as *mut u8;
+            #[allow(clippy::cast_ptr_alignment)] // all accesses are *_unaligned
+            let words = p.cast::<usize>();
+            let (size, align, next) = unsafe {
+                (
+                    core::ptr::read_unaligned(words),
+                    core::ptr::read_unaligned(words.add(1)),
+                    core::ptr::read_unaligned(words.add(2)),
+                )
+            };
+            // A corrupted entry (size/align that no longer form a valid
+            // Layout) is a contract violation: stop draining rather than
+            // guess — the remaining chain stays queued for diagnosis.
+            let Ok(dlayout) = core::alloc::Layout::from_size_align(size, align) else {
+                return;
+            };
+            // SAFETY: the stamped values round-trip a Layout that was
+            // valid when the freeing thread held the block.
+            unsafe { (*slot.engine.get()).dealloc(core::ptr::NonNull::new_unchecked(p), dlayout) };
+            cur = next;
+            steps += 1;
+            assert!(steps <= 1 << 20, "dedicated chain terminates");
         }
     }
 

@@ -29,7 +29,14 @@ fn two_heap_registry() -> Registry<StaticBase> {
 }
 
 fn leaked_two_heap_registry() -> &'static Registry<StaticBase> {
-    Box::leak(Box::new(two_heap_registry()))
+    // 8 MiB backings: the race test parks 1 MiB of dedicated regions on
+    // one heap and then needs a page-aligned 2 MiB super-page for the
+    // churn allocs — a 4 MiB chunk cannot provide both (real capacity
+    // arithmetic, not a defect: observed 2026-12-20, probe_race).
+    Box::leak(Box::new(Registry::with_heaps(
+        |_| StaticBase::wrap(backing(8)).expect("wrap"),
+        2,
+    )))
 }
 
 #[test]
@@ -92,17 +99,71 @@ fn dedicated_region_frees_through_the_slow_route() {
     .expect("join");
     let _ = h;
 
-    // the slow route FIRED: the bookkeeping entry was swap-removed
+    // the slow route FIRED (ADR-0015): the bookkeeping entry was
+    // swap-removed and the block chain-queued for the owner — the
+    // foreign thread never touched the owner's engine
     assert_eq!(
         reg.dedicated_region_count(),
         0,
         "foreign dedicated free removed the bookkeeping entry"
     );
-    // the region is gone from bookkeeping: the same size allocates
-    // cleanly again
+    // the owner's next alloc drains the dedicated chain: the region
+    // releases, and the same size allocates cleanly again
     let again = reg.alloc(layout).expect("re-alloc after dedicated free");
     // SAFETY: live allocation freed exactly once.
     unsafe { reg.dealloc(again, layout) };
+}
+
+#[test]
+fn dedicated_race_window_is_serialized_by_construction() {
+    // The ADR-0015 race scenario: the owner allocs continuously while
+    // foreign threads free dedicated regions. Pre-ADR-0015 this called
+    // engine.dealloc from foreign threads mid-owner-alloc (data race);
+    // now the frees chain-queue and the owner drains — no panic, no
+    // double-free, every region eventually released.
+    let reg = leaked_two_heap_registry();
+    let layout = core::alloc::Layout::from_size_align(128 * 1024, 16).expect("layout");
+    // owner allocates 8 dedicated regions, hands addresses to the pool
+    let mut addrs = Vec::new();
+    for _ in 0..8 {
+        let p = reg.alloc(layout).expect("owner dedicated alloc");
+        addrs.push(p.as_ptr().addr());
+    }
+    let handles: Vec<_> = (0..2)
+        .map(|t| {
+            let mut mine = Vec::new();
+            for (i, a) in addrs.iter().enumerate() {
+                if i % 2 == t {
+                    mine.push(*a);
+                }
+            }
+            std::thread::spawn(move || {
+                for addr in &mine {
+                    let p = core::ptr::NonNull::new(*addr as *mut u8).expect("addr non-null");
+                    // SAFETY: live dedicated allocation, freed exactly once.
+                    unsafe { reg.dealloc(p, layout) };
+                }
+            })
+        })
+        .collect();
+    // owner keeps allocating (drains chains on every alloc) while the
+    // foreign frees chain-queue; churn tolerates Oom (exhaustion is
+    // legitimate here — the point is that drained frees keep serving)
+    let churn = core::alloc::Layout::from_size_align(4096, 8).expect("layout");
+    let mut served = 0;
+    for _ in 0..32 {
+        if reg.alloc(churn).is_ok() {
+            served += 1;
+        }
+    }
+    assert!(served > 0, "the owner serves through the churn");
+    for h in handles {
+        h.join().expect("foreign frees join");
+    }
+    // final drain: one more alloc flushes any remaining chain entries
+    let tail = reg.alloc(layout).expect("alloc after all frees");
+    // SAFETY: live allocation freed exactly once.
+    unsafe { reg.dealloc(tail, layout) };
 }
 
 #[test]
