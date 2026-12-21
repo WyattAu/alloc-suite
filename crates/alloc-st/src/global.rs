@@ -22,7 +22,7 @@ use crate::StAlloc;
 extern crate std;
 
 /// Op ring (defect #8 probe): last 64 (op, size, align, ptr-lo) tuples.
-/// op: 1 = alloc, 2 = alloc_zeroed, 3 = dealloc. ptr-lo distinguishes
+/// op: 1 = alloc, 2 = `alloc_zeroed`, 3 = dealloc. `ptr_lo` distinguishes
 /// blocks; full ptrs are reconstructible from the same allocation.
 pub struct OpRing {
     op: [core::sync::atomic::AtomicU32; 64],
@@ -45,8 +45,9 @@ impl OpRing {
 
     fn record(&self, op: u32, layout: Layout, ptr: usize) {
         let i = self.idx.fetch_add(1, core::sync::atomic::Ordering::Relaxed) % 64;
-        // proven bound: i < 64
-        #[allow(clippy::indexing_slicing)]
+        // proven bound: i < 64; u32 truncation is the probe convention
+        // (the ptr-lo word is the discriminator, not an address).
+        #[allow(clippy::indexing_slicing, clippy::cast_possible_truncation)]
         {
             self.op[i].store(op, core::sync::atomic::Ordering::Relaxed);
             self.size[i].store(layout.size() as u32, core::sync::atomic::Ordering::Relaxed);
@@ -55,7 +56,7 @@ impl OpRing {
         }
     }
 
-    /// (op, size, align, ptr_lo) at entry `i`.
+    /// (op, size, align, `ptr_lo`) at entry `i`.
     #[must_use]
     pub fn get(&self, i: usize) -> (u32, u32, u32, u32) {
         // proven bound: i < 64

@@ -80,7 +80,7 @@ pub static DIAG_OOM_SITES: [core::sync::atomic::AtomicUsize; 8] = [
     core::sync::atomic::AtomicUsize::new(0),
     core::sync::atomic::AtomicUsize::new(0),
 ];
-/// Registration rollback events (MetaVec push failures).
+/// Registration rollback events (`MetaVec` push failures).
 pub static DIAG_OOM_META_PUSH: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
 /// Take-free-span failures (unused probe; reserved).
@@ -277,12 +277,11 @@ impl<B: BaseAlloc> StAlloc<B> {
                 return Ok(NonNull::new_unchecked(dangling));
             }
         }
-        match class_for(layout.size(), layout.align()) {
-            Some(c) => self.alloc_small(c),
-            None => {
-                DIAG_OOM_SITES[4].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-                self.alloc_dedicated(layout)
-            }
+        if let Some(c) = class_for(layout.size(), layout.align()) {
+            self.alloc_small(c)
+        } else {
+            DIAG_OOM_SITES[4].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            self.alloc_dedicated(layout)
         }
     }
 
@@ -1144,18 +1143,17 @@ mod mmap_realloc_miri_tests {
         let grow_to: usize = 512;
         let mut rng_state: u64 = 0x5EED_0001;
         let mut next: u64 = {
-            rng_state = rng_state.wrapping_add(0x9E3779B97F4A7C15);
+            rng_state = rng_state.wrapping_add(0x9E37_79B9_7F4A_7C15);
             let mut z = rng_state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
             z ^ (z >> 31)
         };
         // blocks: (ptr, layout, len) — the owned "Vecs"
         let mut blocks: Vec<(NonNull<u8>, core::alloc::Layout, usize)> = Vec::new();
         for v in 0..vecs {
             let l = core::alloc::Layout::from_size_align(64, 1).expect("layout");
-            // SAFETY: live allocation freed at test end.
-            let p = unsafe { heap.alloc(l) }.expect("initial alloc");
+            let p = heap.alloc(l).expect("initial alloc");
             blocks.push((p, l, 0usize));
             let _ = v;
         }
@@ -1167,10 +1165,9 @@ mod mmap_realloc_miri_tests {
                     target *= 2;
                     let new_layout =
                         core::alloc::Layout::from_size_align(target, 1).expect("layout");
-                    // SAFETY: live block, freed exactly once below... the
-                    // realloc contract: alloc new, copy, free old.
-                    let np = unsafe { heap.alloc(new_layout) }.expect("realloc alloc");
-                    // SAFETY: both live; copy min(len, target).
+                    let np = heap.alloc(new_layout).expect("realloc alloc");
+                    // SAFETY: both live; copy min(len, target) — the raw
+                    // copy is the engine-free path's own contract.
                     unsafe {
                         core::ptr::copy_nonoverlapping(
                             ptr.as_ptr(),
@@ -1193,8 +1190,7 @@ mod mmap_realloc_miri_tests {
             // shrink: realloc down to 64
             for (ptr, cur_layout, len) in blocks.iter_mut() {
                 let new_layout = core::alloc::Layout::from_size_align(64, 1).expect("layout");
-                // SAFETY: live block, freed exactly once.
-                let np = unsafe { heap.alloc(new_layout) }.expect("shrink alloc");
+                let np = heap.alloc(new_layout).expect("shrink alloc");
                 // SAFETY: copy min(len, 64).
                 unsafe {
                     core::ptr::copy_nonoverlapping(ptr.as_ptr(), np.as_ptr(), 64);

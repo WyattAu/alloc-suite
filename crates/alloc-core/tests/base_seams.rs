@@ -144,7 +144,7 @@ fn mmap_reserve_honors_superpage_geometry() {
     // the returned start must be 2 MiB-aligned or the engine OOMs every
     // super-page carve (found 2026-12-21: global-st churn OOM'd a
     // 1024-B alloc mid-run; the geometry check is the prime suspect).
-    use alloc_core::superpage::{SPANS_PER_SUPER, SUPER_BYTES};
+    use alloc_core::superpage::SUPER_BYTES;
     let base = MmapBase;
     for i in 0..12 {
         let r = base
