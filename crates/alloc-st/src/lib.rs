@@ -69,6 +69,17 @@ pub static DIAG_COUNT: core::sync::atomic::AtomicUsize = core::sync::atomic::Ato
 /// Reserve failures at super-page carve (reserve or geometry).
 pub static DIAG_OOM_SUPERPAGE: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
+/// Per-site alloc-path OOM counters (site ids documented at increment).
+pub static DIAG_OOM_SITES: [core::sync::atomic::AtomicUsize; 8] = [
+    core::sync::atomic::AtomicUsize::new(0),
+    core::sync::atomic::AtomicUsize::new(0),
+    core::sync::atomic::AtomicUsize::new(0),
+    core::sync::atomic::AtomicUsize::new(0),
+    core::sync::atomic::AtomicUsize::new(0),
+    core::sync::atomic::AtomicUsize::new(0),
+    core::sync::atomic::AtomicUsize::new(0),
+    core::sync::atomic::AtomicUsize::new(0),
+];
 /// Registration rollback events (MetaVec push failures).
 pub static DIAG_OOM_META_PUSH: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
@@ -99,8 +110,9 @@ pub static DIAG_LAST_RESERVE_ERR: core::sync::atomic::AtomicUsize =
 /// type stabilized at 1.100) — the `global` wrapper maps it to null.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StError {
-    /// Out of memory (base refused, or heap space exhausted).
-    Oom,
+    /// Out of memory (base refused, or heap space exhausted). Carries
+    /// the engine site id (probe instrumentation, defect #8).
+    Oom(u8),
 }
 
 impl core::fmt::Display for StError {
@@ -267,7 +279,10 @@ impl<B: BaseAlloc> StAlloc<B> {
         }
         match class_for(layout.size(), layout.align()) {
             Some(c) => self.alloc_small(c),
-            None => self.alloc_dedicated(layout),
+            None => {
+                DIAG_OOM_SITES[4].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                self.alloc_dedicated(layout)
+            }
         }
     }
 
@@ -324,13 +339,16 @@ impl<B: BaseAlloc> StAlloc<B> {
         }
         loop {
             let Some(sid) = self.classes[c].current else {
-                return Err(StError::Oom);
+                DIAG_OOM_SITES[0].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                return Err(StError::Oom(1));
             };
             // K7 executable oracle: registry-parallel vectors cohere.
             debug_assert_eq!(self.heads.len(), self.spans.len());
             debug_assert_eq!(self.used.len(), self.spans.len());
             let Some(info) = self.spans.get(sid as usize).copied() else {
-                return Err(StError::Oom);
+                // registry coherence break: current points past the registry
+                DIAG_OOM_SITES[1].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                return Err(StError::Oom(2));
             };
             // ADR-0013: heads[sid] is the single heap-side head.
             let head = self.heads.get(sid as usize).copied().unwrap_or(END);
@@ -347,7 +365,7 @@ impl<B: BaseAlloc> StAlloc<B> {
                     DIAG_CS.store(cs as u32, core::sync::atomic::Ordering::Relaxed);
                     DIAG_SP.store(info.sp, core::sync::atomic::Ordering::Relaxed);
                     DIAG_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-                    return Err(StError::Oom);
+                    return Err(StError::Oom(3));
                 }
                 // SAFETY: head < slots (freelist construction); slot
                 // inside the live span; provenance via base_ptr.
@@ -367,7 +385,7 @@ impl<B: BaseAlloc> StAlloc<B> {
                     DIAG_WRITE_SITE.store(1, core::sync::atomic::Ordering::Relaxed);
                     DIAG_WRITE_VAL.store(next, core::sync::atomic::Ordering::Relaxed);
                     DIAG_WRITE_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
-                    return Err(StError::Oom);
+                    return Err(StError::Oom(4));
                 }
                 if let Some(h) = self.heads.get_mut(sid as usize) {
                     *h = next;
@@ -391,7 +409,9 @@ impl<B: BaseAlloc> StAlloc<B> {
             // chain exhausted: retire the span to the full list, then
             // pick the next span (available or fresh carve) and continue
             if let Some(sid) = self.classes[c].current.take() {
-                self.classes[c].full.push(&self.base, sid)?;
+                if self.classes[c].full.push(&self.base, sid).is_err() {
+                    DIAG_OOM_SITES[2].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                }
             }
             let sid = if let Some(s) = self.classes[c].available.pop() {
                 s
@@ -415,14 +435,14 @@ impl<B: BaseAlloc> StAlloc<B> {
         if res.is_err() {
             DIAG_OOM_META_PUSH.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             self.heads.pop();
-            return Err(StError::Oom);
+            return Err(StError::Oom(5));
         }
         let res = self.spans.push(&self.base, info);
         if res.is_err() {
             DIAG_OOM_META_PUSH.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             self.used.pop();
             self.heads.pop();
-            return Err(StError::Oom);
+            return Err(StError::Oom(6));
         }
         // proven bound: registry length fits u32 (checked at push)
         #[allow(clippy::cast_possible_truncation)]
@@ -448,7 +468,7 @@ impl<B: BaseAlloc> StAlloc<B> {
             self.free_spans.push(&self.base, (ord32 << 8) | idx)?;
             idx += 1;
         }
-        let v = self.free_spans.pop().ok_or(StError::Oom)?;
+        let v = self.free_spans.pop().ok_or(StError::Oom(200))?;
         Ok(((v >> 8) as usize, (v & 0xFF) as usize))
     }
 
@@ -456,10 +476,13 @@ impl<B: BaseAlloc> StAlloc<B> {
     /// chain is built. Meta marks it Active with an empty chain.
     #[allow(unsafe_code)] // ADR-0011: meta write on fresh span
     fn carve_span_dedicated(&mut self) -> Result<u32, StError> {
-        let (sp, idx) = self.take_free_span()?;
+        let (sp, idx) = self.take_free_span().inspect_err(|_| {
+            DIAG_OOM_SITES[5].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        })?;
         // proven bounds: sp < superpages.len(); idx < SPANS_PER_SUPER
         let Some(region) = self.superpages.get(sp).copied() else {
-            return Err(StError::Oom);
+            DIAG_OOM_SITES[6].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            return Err(StError::Oom(7));
         };
         let (base, sp_ptr) = (
             region.start() + idx * SPAN_BYTES,
@@ -473,7 +496,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         let dead = self.dead_sids.pop();
         let sid = match dead {
             Some(d) => d,
-            None => u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?,
+            None => u32::try_from(self.spans.len()).map_err(|_| StError::Oom(100))?,
         };
         unsafe {
             raw::write_meta(
@@ -492,7 +515,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         let info = SpanInfo {
             base,
             base_ptr: sp_ptr.with_addr(base),
-            sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
+            sp: u32::try_from(sp).map_err(|_| StError::Oom(101))?,
             idx: idx8,
             dedicated: true,
         };
@@ -519,7 +542,7 @@ impl<B: BaseAlloc> StAlloc<B> {
     fn init_span(&mut self, sp: usize, idx: usize, c: usize) -> Result<u32, StError> {
         // proven bounds: sp < superpages.len(); idx < SPANS_PER_SUPER
         let Some(region) = self.superpages.get(sp).copied() else {
-            return Err(StError::Oom);
+            return Err(StError::Oom(8));
         };
         let (base, sp_ptr) = (
             region.start() + idx * SPAN_BYTES,
@@ -544,7 +567,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         let dead = self.dead_sids.pop();
         let sid = match dead {
             Some(d) => d,
-            None => u32::try_from(self.spans.len()).map_err(|_| StError::Oom)?,
+            None => u32::try_from(self.spans.len()).map_err(|_| StError::Oom(102))?,
         };
         // SAFETY: meta for span idx lives at super_base + idx*32 (I6) —
         // NOT at the span base (that is slot 0); derived via with_addr
@@ -567,7 +590,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         let info = SpanInfo {
             base,
             base_ptr: sp_ptr.with_addr(base),
-            sp: u32::try_from(sp).map_err(|_| StError::Oom)?,
+            sp: u32::try_from(sp).map_err(|_| StError::Oom(103))?,
             idx: idx8,
             dedicated: false,
         };
@@ -602,19 +625,23 @@ impl<B: BaseAlloc> StAlloc<B> {
     #[allow(unsafe_code)] // ADR-0011: drives the carve/meta seam
     fn alloc_dedicated(&mut self, layout: core::alloc::Layout) -> Result<NonNull<u8>, StError> {
         if layout.size() <= SPAN_BYTES && layout.align() <= SPAN_BYTES {
-            let sid = self.carve_span_dedicated()?;
+            let sid = self.carve_span_dedicated().inspect_err(|_| {
+                DIAG_OOM_SITES[7].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            })?;
             self.dedicated_spans.push(&self.base, sid)?;
             let Some(span) = self.spans.get(sid as usize).copied() else {
-                return Err(StError::Oom);
+                return Err(StError::Oom(9));
             };
             // SAFETY: base_ptr is non-null (derived from a live region
             // pointer); provenance carried from the super-page.
             unsafe { return Ok(NonNull::new_unchecked(span.base_ptr)) };
         }
         let align_log2 = layout.align().trailing_zeros();
-        let bytes = NonZeroUsize::new(layout.size()).ok_or(StError::Oom)?;
+        let bytes = NonZeroUsize::new(layout.size()).ok_or(StError::Oom(200))?;
         let region = self.base.reserve(bytes, align_log2).map_err(|e| match e {
-            BaseError::OutOfMemory | BaseError::Overflow | BaseError::Unsupported => StError::Oom,
+            BaseError::OutOfMemory | BaseError::Overflow | BaseError::Unsupported => {
+                StError::Oom(0)
+            }
         })?;
         self.dedicated.push(&self.base, region)?;
         Ok(region.base_ptr())
@@ -767,7 +794,9 @@ impl<B: BaseAlloc> StAlloc<B> {
                 #[allow(clippy::indexing_slicing)]
                 self.classes[c].full.swap_remove(p);
             }
-            let _ = self.classes[c].available.push(&self.base, sid);
+            if self.classes[c].available.push(&self.base, sid).is_err() {
+                DIAG_OOM_SITES[3].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            }
         }
         // exact emptiness → retire the span to its super-page
         if self.used.get(sid as usize).copied() == Some(0) {
@@ -997,7 +1026,7 @@ impl<B: BaseAlloc> StAlloc<B> {
 #[allow(unsafe_code)] // ADR-0011: drives the meta seam on fresh memory
 fn reserve_superpage<B: BaseAlloc>(base: &B) -> Result<Region, StError> {
     let region = base
-        .reserve(NonZeroUsize::new(SUPER_BYTES).ok_or(StError::Oom)?, 21)
+        .reserve(NonZeroUsize::new(SUPER_BYTES).ok_or(StError::Oom(200))?, 21)
         .map_err(|e| {
             // BaseError as u8-ish class: Oom=0, Overflow=1, Unsupported=2
             DIAG_LAST_RESERVE_ERR.store(
@@ -1009,7 +1038,7 @@ fn reserve_superpage<B: BaseAlloc>(base: &B) -> Result<Region, StError> {
                 core::sync::atomic::Ordering::Relaxed,
             );
             DIAG_OOM_SUPERPAGE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            StError::Oom
+            StError::Oom(1)
         })?;
     if region.start() % SUPER_BYTES != 0 || region.bytes() < SUPER_BYTES {
         // base could not honor the geometry contract (start not
@@ -1018,7 +1047,7 @@ fn reserve_superpage<B: BaseAlloc>(base: &B) -> Result<Region, StError> {
         DIAG_LAST_RESERVE_ERR.store(3, core::sync::atomic::Ordering::Relaxed);
         // SAFETY: region is live from reserve; releasing immediately.
         unsafe { base.release(region) };
-        return Err(StError::Oom);
+        return Err(StError::Oom(10));
     }
     // SAFETY: the metadata span lies inside the freshly reserved
     // (zeroed, I10) super-page; writes stay within META_BYTES (I6);

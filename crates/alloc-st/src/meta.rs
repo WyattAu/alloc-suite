@@ -89,7 +89,7 @@ impl<T: Copy> MetaVec<T> {
     /// Append `v`, reserving from `base` when full.
     ///
     /// # Errors
-    /// [`StError::Oom`] when the base cannot reserve or the size
+    /// [`StError::Oom(140)`] when the base cannot reserve or the size
     /// arithmetic overflows.
     #[allow(unsafe_code)] // ADR-0011 extension: element write
     pub fn push<B: BaseAlloc>(&mut self, base: &B, v: T) -> Result<(), StError> {
@@ -151,14 +151,14 @@ impl<T: Copy> MetaVec<T> {
         };
         let bytes = new_cap
             .checked_mul(core::mem::size_of::<T>())
-            .ok_or(StError::Oom)?;
+            .ok_or(StError::Oom(55))?;
         let align_log2 = core::mem::align_of::<T>().trailing_zeros();
         let region = base
             .reserve(
-                core::num::NonZeroUsize::new(bytes).ok_or(StError::Oom)?,
+                core::num::NonZeroUsize::new(bytes).ok_or(StError::Oom(247))?,
                 align_log2,
             )
-            .map_err(|_| StError::Oom)?;
+            .map_err(|_| StError::Oom(80))?;
         let new_ptr = region.base_ptr().cast::<T>();
         // SAFETY: new region holds at least len elements (bytes ≥
         // len * size_of::<T>()); old and new regions are disjoint;
