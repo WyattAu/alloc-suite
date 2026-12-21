@@ -154,6 +154,12 @@ pub static DIAG_OOM_META_PUSH: core::sync::atomic::AtomicUsize =
 /// Take-free-span failures (unused probe; reserved).
 pub static DIAG_OOM_TAKE_SPAN: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
+/// alloc_small span/class heal events (span was on the wrong class list).
+pub static DIAG_ALLOC_HEAL: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+/// dealloc meta/registry class mismatch events.
+pub static DIAG_META_CLASS_MISMATCH: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
 /// Write site that stored an out-of-range head.
 pub static DIAG_WRITE_SITE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 /// The out-of-range head value that site wrote.
@@ -429,7 +435,7 @@ impl<B: BaseAlloc> StAlloc<B> {
                 DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
                 DIAG_HEAD.store(c as u32, core::sync::atomic::Ordering::Relaxed); // requested class
                 DIAG_CS.store(info.class_idx, core::sync::atomic::Ordering::Relaxed); // real class
-                DIAG_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                DIAG_ALLOC_HEAL.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                 self.classes[c].current = None;
                 let real = info.class_idx as usize;
                 if real < CLASS_COUNT {
@@ -833,7 +839,7 @@ impl<B: BaseAlloc> StAlloc<B> {
             DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
             DIAG_HEAD.store(c as u32, core::sync::atomic::Ordering::Relaxed); // meta class
             DIAG_CS.store(info.class_idx, core::sync::atomic::Ordering::Relaxed); // registry class
-            DIAG_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            DIAG_META_CLASS_MISMATCH.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             return;
         }
         let (base, base_ptr) = (info.base, info.base_ptr);
@@ -1207,6 +1213,11 @@ mod mmap_churn_tests {
         }
         let oom = DIAG_OOM_SUPERPAGE.load(core::sync::atomic::Ordering::Relaxed);
         std::println!("DIAG_OOM_SUPERPAGE {oom}");
+        std::println!(
+            "DIAG heal={} mismatch={}",
+            DIAG_ALLOC_HEAL.load(core::sync::atomic::Ordering::Relaxed),
+            DIAG_META_CLASS_MISMATCH.load(core::sync::atomic::Ordering::Relaxed)
+        );
         let p = heap
             .alloc(core::alloc::Layout::from_size_align(1024, 8).expect("layout"))
             .expect("1024 alloc survives churn");
@@ -1316,5 +1327,10 @@ mod mmap_realloc_miri_tests {
         }
         let oom = DIAG_OOM_SUPERPAGE.load(core::sync::atomic::Ordering::Relaxed);
         std::println!("DIAG_OOM_SUPERPAGE {oom}");
+        std::println!(
+            "DIAG heal={} mismatch={}",
+            DIAG_ALLOC_HEAL.load(core::sync::atomic::Ordering::Relaxed),
+            DIAG_META_CLASS_MISMATCH.load(core::sync::atomic::Ordering::Relaxed)
+        );
     }
 }

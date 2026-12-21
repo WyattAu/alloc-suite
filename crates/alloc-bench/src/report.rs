@@ -74,7 +74,19 @@ pub fn human_table(res: &SuiteResult) -> String {
         // SAFETY: the CLI is single-threaded at this point (all workers joined).
         #[allow(unsafe_code)]
         let (sps, spans) = unsafe { alloc_st::GlobalStAlloc::stats() };
-        let _ = writeln!(out, "heap: superpages={sps} spans={spans}");
+        // engine self-heal events (span/class cross-listings, chain
+        // corruption): 0 is the healthy value; anything else names a
+        // defect the allocator survived (defect #8 class)
+        let heal = alloc_st::DIAG_ALLOC_HEAL.load(std::sync::atomic::Ordering::Relaxed);
+        let mismatch =
+            alloc_st::DIAG_META_CLASS_MISMATCH.load(std::sync::atomic::Ordering::Relaxed);
+        let last_sid = alloc_st::DIAG_SID.load(std::sync::atomic::Ordering::Relaxed);
+        let last_req = alloc_st::DIAG_HEAD.load(std::sync::atomic::Ordering::Relaxed);
+        let last_real = alloc_st::DIAG_CS.load(std::sync::atomic::Ordering::Relaxed);
+        let _ = writeln!(
+            out,
+            "heap: superpages={sps} spans={spans} alloc-heals={heal} meta-class-mismatch={mismatch} last(sid={last_sid} requested={last_req} real={last_real})"
+        );
     }
     out
 }
