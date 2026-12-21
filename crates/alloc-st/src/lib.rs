@@ -361,6 +361,7 @@ impl<B: BaseAlloc> StAlloc<B> {
                     // no_std-safe diagnostics: last divergence values
                     DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
                     DIAG_HEAD.store(head, core::sync::atomic::Ordering::Relaxed);
+                    #[allow(clippy::cast_possible_truncation)] // cs ≤ 4096
                     DIAG_CS.store(cs as u32, core::sync::atomic::Ordering::Relaxed);
                     DIAG_SP.store(info.sp, core::sync::atomic::Ordering::Relaxed);
                     DIAG_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
@@ -1079,9 +1080,9 @@ mod mmap_churn_tests {
     extern crate std;
 
     /// Engine-level repro of the global-st bench crash: churn a small
-    /// class through MmapBase (multi-superpage territory), then a
+    /// class through `MmapBase` (multi-superpage territory), then a
     /// different size. The global install is NOT needed — if this
-    /// fails, the defect is in the engine's MmapBase path itself.
+    /// fails, the defect is in the engine's `MmapBase` path itself.
     #[test]
     fn mmap_churn_then_other_size_stays_alive() {
         std::println!("construct");
@@ -1113,7 +1114,7 @@ mod mmap_churn_tests {
     }
 }
 
-/// Test-only seam: an MmapBase instance (alloc-core/base-mmap unifies
+/// Test-only seam: an `MmapBase` instance (alloc-core/base-mmap unifies
 /// under the dev-dependency when this cfg is active).
 #[cfg(test)]
 pub(crate) mod base_for_tests {
@@ -1128,7 +1129,7 @@ mod mmap_realloc_miri_tests {
     extern crate std;
     use alloc::vec::Vec;
 
-    /// Engine-level vec_matrix replica under MmapBase: growth reallocs
+    /// Engine-level `vec_matrix` replica under `MmapBase`: growth reallocs
     /// (alloc new, copy, free old) across every size class, interleaved
     /// with 16-B churn — the shape that segfaults the global-st bench
     /// binary (found 2026-12-21). Miri's aliasing checks flag a
@@ -1142,7 +1143,7 @@ mod mmap_realloc_miri_tests {
         let vecs: usize = 8;
         let grow_to: usize = 512;
         let mut rng_state: u64 = 0x5EED_0001;
-        let mut next: u64 = {
+        let next: u64 = {
             rng_state = rng_state.wrapping_add(0x9E37_79B9_7F4A_7C15);
             let mut z = rng_state;
             z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -1180,15 +1181,14 @@ mod mmap_realloc_miri_tests {
                     *cur_layout = new_layout;
                     // 16-B churn every realloc (the churn_st interleave)
                     let cp = core::alloc::Layout::from_size_align(16, 8).expect("layout");
-                    // SAFETY: live churn block freed immediately.
-                    let c = unsafe { heap.alloc(cp) }.expect("churn alloc");
+                    let c = heap.alloc(cp).expect("churn alloc");
                     unsafe { heap.dealloc(c, cp) };
                     let _ = v;
                 }
                 *len = grow_to;
             }
             // shrink: realloc down to 64
-            for (ptr, cur_layout, len) in blocks.iter_mut() {
+            for (ptr, cur_layout, len) in &mut blocks {
                 let new_layout = core::alloc::Layout::from_size_align(64, 1).expect("layout");
                 let np = heap.alloc(new_layout).expect("shrink alloc");
                 // SAFETY: copy min(len, 64).
