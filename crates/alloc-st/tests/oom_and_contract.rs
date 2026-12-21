@@ -32,8 +32,8 @@ fn layout(size: usize) -> core::alloc::Layout {
 
 #[test]
 fn error_displays_out_of_memory() {
-    assert_eq!(StError::Oom.to_string(), "out of memory");
-    let cloned = StError::Oom;
+    assert_eq!(StError::Oom(0).to_string(), "out of memory");
+    let cloned = StError::Oom(0);
     let _ = format!("{cloned:?}"); // Debug derive compiles + runs
 }
 
@@ -60,7 +60,7 @@ fn tiny_backing_exhausts_deterministically() {
     for _ in 0..8 {
         match heap.alloc(layout(4096)) {
             Ok(p) => live.push(p),
-            Err(StError::Oom) => break,
+            Err(StError::Oom(_)) => break,
         }
     }
     assert!(!live.is_empty(), "first allocations succeed");
@@ -70,7 +70,7 @@ fn tiny_backing_exhausts_deterministically() {
     for _ in 0..512 {
         match heap.alloc(layout(4096)) {
             Ok(p) => live.push(p),
-            Err(StError::Oom) => {
+            Err(StError::Oom(_)) => {
                 saw_oom = true;
                 break;
             }
