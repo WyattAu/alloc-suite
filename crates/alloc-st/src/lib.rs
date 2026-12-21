@@ -56,6 +56,74 @@ const END: u32 = u32::MAX;
 
 /// Last chain-corruption diagnostics (CHAIN-CORRUPT guard; read by
 /// tests after a run — no_std-safe static channel).
+/// Shadow ownership table (diag-ring): direct-mapped addr -> state.
+/// 1 = allocated. Collisions are detected and reported, never silently
+/// believed: entry stores the FULL address.
+pub struct ShadowOwnership {
+    addr: [core::sync::atomic::AtomicUsize; 1 << 20],
+    state: [core::sync::atomic::AtomicU8; 1 << 20],
+    double_alloc: core::sync::atomic::AtomicUsize,
+    double_free: core::sync::atomic::AtomicUsize,
+    last_addr: core::sync::atomic::AtomicUsize,
+    last_kind: core::sync::atomic::AtomicU32, // 1 = double alloc, 2 = double free
+}
+
+impl ShadowOwnership {
+    const fn new() -> Self {
+        Self {
+            addr: [const { core::sync::atomic::AtomicUsize::new(0) }; 1 << 20],
+            state: [const { core::sync::atomic::AtomicU8::new(0) }; 1 << 20],
+            double_alloc: core::sync::atomic::AtomicUsize::new(0),
+            double_free: core::sync::atomic::AtomicUsize::new(0),
+            last_addr: core::sync::atomic::AtomicUsize::new(0),
+            last_kind: core::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    fn idx(a: usize) -> usize {
+        // mix low+high bits so super-page-aligned blocks spread out
+        let h = a.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        (h >> 20) as usize & ((1 << 20) - 1)
+    }
+
+    fn on_alloc(&self, a: usize) {
+        let i = Self::idx(a);
+        let prev = self.addr[i].swap(a, core::sync::atomic::Ordering::Relaxed);
+        if prev == a {
+            // same address twice => definitely alive still (or reused) --
+            // check state
+            if self.state[i].load(core::sync::atomic::Ordering::Relaxed) == 1 {
+                self.double_alloc
+                    .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                self.last_addr
+                    .store(a, core::sync::atomic::Ordering::Relaxed);
+                self.last_kind
+                    .store(1, core::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        self.state[i].store(1, core::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn on_free(&self, a: usize) {
+        let i = Self::idx(a);
+        let prev = self.addr[i].load(core::sync::atomic::Ordering::Relaxed);
+        if prev == a && self.state[i].load(core::sync::atomic::Ordering::Relaxed) == 1 {
+            self.state[i].store(0, core::sync::atomic::Ordering::Relaxed);
+        } else if prev == a {
+            self.double_free
+                .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            self.last_addr
+                .store(a, core::sync::atomic::Ordering::Relaxed);
+            self.last_kind
+                .store(2, core::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// The shadow table (diag-ring only).
+#[cfg(feature = "diag-ring")]
+pub static SHADOW: ShadowOwnership = ShadowOwnership::new();
+
 /// Last chain-corruption: span id.
 pub static DIAG_SID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 /// Last chain-corruption: freelist head value.
@@ -203,6 +271,9 @@ struct SpanInfo {
     idx: u8,
     /// True for dedicated spans (one block per span, REQ-ST-003).
     dedicated: bool,
+    /// Size-class index this span serves (span/class coherence: the
+    /// chain stride is only valid for the span's own class).
+    class_idx: u32,
 }
 
 /// Single-threaded allocator over a [`BaseAlloc`].
@@ -324,19 +395,20 @@ impl<B: BaseAlloc> StAlloc<B> {
     #[allow(unsafe_code)] // ADR-0011: drives the slot seam
     #[allow(clippy::indexing_slicing)] // c < CLASS_COUNT by class_for (I2)
     fn alloc_small(&mut self, c: usize) -> Result<NonNull<u8>, StError> {
-        // ensure a live current span: consume an available span first
-        // (ADR-0013 fix — `available` was previously push-only, so spans
-        // accumulated there while fresh carves drained `free_spans`)
-        if self.classes[c].current.is_none() {
-            let sid = if let Some(s) = self.classes[c].available.pop() {
-                s
-            } else {
-                let (sp, idx) = self.take_free_span()?;
-                self.init_span(sp, idx, c)?
-            };
-            self.classes[c].current = Some(sid);
-        }
         loop {
+            // ensure a live current span: consume an available span first
+            // (ADR-0013 fix — `available` was previously push-only, so spans
+            // accumulated there while fresh carves drained `free_spans`).
+            // At the loop top so the coherence heal below re-ensures.
+            if self.classes[c].current.is_none() {
+                let sid = if let Some(s) = self.classes[c].available.pop() {
+                    s
+                } else {
+                    let (sp, idx) = self.take_free_span()?;
+                    self.init_span(sp, idx, c)?
+                };
+                self.classes[c].current = Some(sid);
+            }
             let Some(sid) = self.classes[c].current else {
                 DIAG_OOM_SITES[0].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                 return Err(StError::Oom(1));
@@ -349,6 +421,22 @@ impl<B: BaseAlloc> StAlloc<B> {
                 DIAG_OOM_SITES[1].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                 return Err(StError::Oom(2));
             };
+            // Span/class coherence (defect #8 root): the chain stride below
+            // is only valid for the span's OWN class. A span arriving on
+            // the wrong class list (stale entry, sid-reuse) would make the
+            // walk read garbage at the wrong stride.
+            if info.class_idx as usize != c {
+                DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+                DIAG_HEAD.store(c as u32, core::sync::atomic::Ordering::Relaxed); // requested class
+                DIAG_CS.store(info.class_idx, core::sync::atomic::Ordering::Relaxed); // real class
+                DIAG_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                self.classes[c].current = None;
+                let real = info.class_idx as usize;
+                if real < CLASS_COUNT {
+                    let _ = self.classes[real].available.push(&self.base, sid);
+                }
+                continue;
+            }
             // ADR-0013: heads[sid] is the single heap-side head.
             let head = self.heads.get(sid as usize).copied().unwrap_or(END);
             if head != END {
@@ -401,6 +489,8 @@ impl<B: BaseAlloc> StAlloc<B> {
                 }
                 #[allow(clippy::cast_possible_truncation)] // head < slots ≤ 16k
                 let addr = info.base + head as usize * cs;
+                #[cfg(feature = "diag-ring")]
+                SHADOW.on_alloc(addr);
                 // SAFETY: addr inside the span; provenance via with_addr
                 // from the super-page pointer.
                 #[allow(unsafe_code)] // ADR-0011: address from own registry
@@ -518,6 +608,7 @@ impl<B: BaseAlloc> StAlloc<B> {
             sp: u32::try_from(sp).map_err(|_| StError::Oom(101))?,
             idx: idx8,
             dedicated: true,
+            class_idx: 0,
         };
         if let Some(d) = dead {
             if self.spans.get_mut(d as usize).is_some() {
@@ -593,6 +684,7 @@ impl<B: BaseAlloc> StAlloc<B> {
             sp: u32::try_from(sp).map_err(|_| StError::Oom(103))?,
             idx: idx8,
             dedicated: false,
+            class_idx: c32,
         };
         if let Some(d) = dead {
             // reuse: overwrite the registry entry + heap-side vectors
@@ -734,6 +826,16 @@ impl<B: BaseAlloc> StAlloc<B> {
         if info.sp as usize != sp || info.idx as usize != idx {
             return;
         }
+        // meta/registry CLASS cross-check (defect #8 probe): the meta class
+        // routes list operations; if it disagrees with the registry the
+        // span will be filed under the wrong class list.
+        if !info.dedicated && info.class_idx as usize != c {
+            DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+            DIAG_HEAD.store(c as u32, core::sync::atomic::Ordering::Relaxed); // meta class
+            DIAG_CS.store(info.class_idx, core::sync::atomic::Ordering::Relaxed); // registry class
+            DIAG_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            return;
+        }
         let (base, base_ptr) = (info.base, info.base_ptr);
         // Diagnostic with full values by design (assert keeps them).
         assert!(
@@ -775,6 +877,8 @@ impl<B: BaseAlloc> StAlloc<B> {
             DIAG_WRITE_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
             return;
         }
+        #[cfg(feature = "diag-ring")]
+        SHADOW.on_free(base + slot as usize * cs);
         if let Some(h) = self.heads.get_mut(sid as usize) {
             *h = slot32;
             #[cfg(feature = "diag-ring")]
@@ -945,6 +1049,8 @@ impl<B: BaseAlloc> StAlloc<B> {
                 DIAG_WRITE_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
                 break;
             }
+            #[cfg(feature = "diag-ring")]
+            SHADOW.on_free(span_base + slot as usize * cs);
             if let Some(h) = self.heads.get_mut(sid as usize) {
                 *h = slot;
                 #[cfg(feature = "diag-ring")]

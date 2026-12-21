@@ -133,6 +133,22 @@ unsafe impl GlobalAlloc for GlobalStAlloc {
                         layout.size(),
                         layout.align()
                     );
+                    #[cfg(feature = "diag-ring")]
+                    std::eprintln!(
+                        "SHADOW double_alloc={} double_free={} last_addr={:#x} kind={}",
+                        crate::SHADOW
+                            .double_alloc
+                            .load(core::sync::atomic::Ordering::Relaxed),
+                        crate::SHADOW
+                            .double_free
+                            .load(core::sync::atomic::Ordering::Relaxed),
+                        crate::SHADOW
+                            .last_addr
+                            .load(core::sync::atomic::Ordering::Relaxed),
+                        crate::SHADOW
+                            .last_kind
+                            .load(core::sync::atomic::Ordering::Relaxed),
+                    );
                     // Corruption diagnostic: the CHAIN-CORRUPT guard
                     // (alloc_small) records the divergence values here
                     // before failing — surface them on the abort path,
@@ -165,12 +181,6 @@ unsafe impl GlobalAlloc for GlobalStAlloc {
                                 .load(core::sync::atomic::Ordering::Relaxed),
                         );
                     }
-                    // unconditional OOM telemetry: the failing site id
-                    std::eprintln!(
-                        "ALLOC-OOM {e:?} (layout {} align {})",
-                        layout.size(),
-                        layout.align()
-                    );
                     ptr::null_mut()
                 }
             }
