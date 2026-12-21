@@ -154,6 +154,12 @@ pub static DIAG_OOM_META_PUSH: core::sync::atomic::AtomicUsize =
 /// Take-free-span failures (unused probe; reserved).
 pub static DIAG_OOM_TAKE_SPAN: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
+/// Stale list entries purged during retirement (should be 0).
+pub static DIAG_STALE_LIST: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+/// Stale current pointers purged during retirement (should be 0).
+pub static DIAG_STALE_CURRENT: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
 /// alloc_small span/class heal events (span was on the wrong class list).
 pub static DIAG_ALLOC_HEAL: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
@@ -925,11 +931,29 @@ impl<B: BaseAlloc> StAlloc<B> {
         if self.classes[c].current == Some(sid) {
             self.classes[c].current = None;
         }
-        for list in [&mut self.classes[c].available, &mut self.classes[c].full] {
-            if let Some(p) = list.iter().position(|&s| s == sid) {
-                // proven bound: p < list.len()
-                #[allow(clippy::indexing_slicing)]
-                list.swap_remove(p);
+        // Purge EVERY occurrence across ALL class lists: a stale entry in a
+        // list the span does not belong to would resolve to the NEW span
+        // after sid reuse (the cross-list mechanism). Normally removes zero
+        // or one; stale purges are counted for the ledger.
+        for k in 0..CLASS_COUNT {
+            if k != c && self.classes[k].current == Some(sid) {
+                self.classes[k].current = None;
+                DIAG_STALE_CURRENT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            }
+            loop {
+                let mut hit = false;
+                for list in [&mut self.classes[k].available, &mut self.classes[k].full] {
+                    if let Some(p) = list.iter().position(|&s| s == sid) {
+                        // proven bound: p < list.len()
+                        #[allow(clippy::indexing_slicing)]
+                        list.swap_remove(p);
+                        hit = true;
+                    }
+                }
+                if !hit {
+                    break;
+                }
+                DIAG_STALE_LIST.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
         }
         // SAFETY: resetting a fully-freed span's meta to Free.
@@ -1069,7 +1093,9 @@ impl<B: BaseAlloc> StAlloc<B> {
             if let Some(u) = self.used.get_mut(sid as usize) {
                 *u = u.saturating_sub(1);
             }
-            if prev == END {
+            // never list a current span (double-listing recycles sids
+            // with stale entries; see dealloc_small's identical guard)
+            if prev == END && self.classes[c_idx].current != Some(sid) {
                 // span was full: move it to available
                 if let Some(p) = self.classes[c_idx].full.iter().position(|&s| s == sid) {
                     // proven bound: p < full.len()
