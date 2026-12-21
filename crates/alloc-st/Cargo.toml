@@ -27,6 +27,8 @@ multiple_crate_versions = "allow"
 alloc-core = { path = "../alloc-core", default-features = false }
 
 [features]
+# Diagnostic heads-write ring (probe instrumentation; hot-path cost).
+diag-ring = []
 default = []
 # `#[global_allocator]` wrapper over `MmapBase` (std; the seam lives in
 # alloc-core per ADR-0007 — alloc-st adds the slot-freelist seam per
@@ -36,4 +38,7 @@ global = ["alloc-core/base-mmap", "alloc-core/base-static"]
 base-static = ["alloc-core/base-static"]
 
 [dev-dependencies]
+# mmap churn tests (base_seams pattern): alloc-core/base-mmap unifies in
+# test builds so the MmapBase engine path is unit-testable here.
+alloc-core = { path = "../alloc-core", features = ["base-mmap"] }
 # miri/wasm-friendly: no OS calls needed — tests drive StaticBase.

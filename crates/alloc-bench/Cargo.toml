@@ -22,6 +22,6 @@ mimalloc = { version = "0.1", optional = true }
 default = []
 # Install alloc-st as the global allocator (single-threaded: use
 # --st-only). Mutually exclusive with global-mimalloc.
-global-st = ["dep:alloc-st"]
+global-st = ["dep:alloc-st", "alloc-st/diag-ring"]
 # Install mimalloc as the global allocator (the G1 bar).
 global-mimalloc = ["dep:mimalloc"]

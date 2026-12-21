@@ -136,3 +136,26 @@ fn mmap_reserve_drops_placement_fallback_page() {
     // SAFETY: region came from reserve, released exactly once.
     unsafe { base.release(region) };
 }
+
+#[cfg(feature = "base-mmap")]
+#[test]
+fn mmap_reserve_honors_superpage_geometry() {
+    // reserve_superpage's contract: SUPER_BYTES with align_log2 = 21 —
+    // the returned start must be 2 MiB-aligned or the engine OOMs every
+    // super-page carve (found 2026-12-21: global-st churn OOM'd a
+    // 1024-B alloc mid-run; the geometry check is the prime suspect).
+    use alloc_core::superpage::{SPANS_PER_SUPER, SUPER_BYTES};
+    let base = MmapBase;
+    for i in 0..12 {
+        let r = base
+            .reserve(NonZeroUsize::new(SUPER_BYTES).expect("nonzero"), 21)
+            .expect("mmap super-page reserve");
+        assert_eq!(
+            r.start() % SUPER_BYTES,
+            0,
+            "reserve {i}: start {:#x} not 2 MiB-aligned",
+            r.start()
+        );
+        assert!(r.bytes() >= SUPER_BYTES, "reserve {i}: short region");
+    }
+}

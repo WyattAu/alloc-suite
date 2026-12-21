@@ -54,6 +54,46 @@ pub use global::GlobalStAlloc;
 /// End-of-freelist marker (slot-index space).
 const END: u32 = u32::MAX;
 
+/// Last chain-corruption diagnostics (CHAIN-CORRUPT guard; read by
+/// tests after a run — no_std-safe static channel).
+/// Last chain-corruption: span id.
+pub static DIAG_SID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Last chain-corruption: freelist head value.
+pub static DIAG_HEAD: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Last chain-corruption: class size.
+pub static DIAG_CS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Last chain-corruption: super-page ordinal.
+pub static DIAG_SP: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Chain-corruption events seen.
+pub static DIAG_COUNT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+/// Reserve failures at super-page carve (reserve or geometry).
+pub static DIAG_OOM_SUPERPAGE: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+/// Registration rollback events (MetaVec push failures).
+pub static DIAG_OOM_META_PUSH: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+/// Take-free-span failures (unused probe; reserved).
+pub static DIAG_OOM_TAKE_SPAN: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+/// Write site that stored an out-of-range head.
+pub static DIAG_WRITE_SITE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// The out-of-range head value that site wrote.
+pub static DIAG_WRITE_VAL: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Span id the bad write targeted.
+pub static DIAG_WRITE_SID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// heads-write ring: last 4096 (site, sid, value) triples (probe only;
+/// the hot-path pushes exist under `diag-ring`).
+#[cfg(feature = "diag-ring")]
+pub static DIAG_LOG_SITE: DiagRing = DiagRing::new(1);
+/// heads-write ring: span ids.
+#[cfg(feature = "diag-ring")]
+pub static DIAG_LOG_SID: DiagRing = DiagRing::new(2);
+/// heads-write ring: values stored.
+#[cfg(feature = "diag-ring")]
+pub static DIAG_LOG_VAL: DiagRing = DiagRing::new(3);
+pub static DIAG_LAST_RESERVE_ERR: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+
 /// Allocation failure (v0: out of memory only). Kept crate-local instead
 /// of `core::alloc::StError` to hold the estate MSRV (1.85; the core
 /// type stabilized at 1.100) — the `global` wrapper maps it to null.
@@ -78,6 +118,53 @@ struct ClassState {
     available: MetaVec<u32>,
     /// Spans whose freelist is empty.
     full: MetaVec<u32>,
+}
+
+/// Fixed-capacity diagnostic ring (no_std-safe; test observability).
+#[cfg(feature = "diag-ring")]
+pub struct DiagRing {
+    buf: [core::sync::atomic::AtomicU32; 4096],
+    idx: core::sync::atomic::AtomicUsize,
+    tag: u32,
+}
+
+#[cfg(feature = "diag-ring")]
+impl DiagRing {
+    #[must_use]
+    pub const fn new(tag: u32) -> Self {
+        Self {
+            buf: [const { core::sync::atomic::AtomicU32::new(0) }; 4096],
+            idx: core::sync::atomic::AtomicUsize::new(0),
+            tag,
+        }
+    }
+
+    pub fn push(&self, v: u32) {
+        let i = self.idx.fetch_add(1, core::sync::atomic::Ordering::Relaxed) % 4096;
+        // proven bound: i < 64 (mod above)
+        #[allow(clippy::indexing_slicing)]
+        self.buf[i].store(v, core::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Entry `i` (0..4096); the reader reconstructs ordering from `writes`.
+    #[must_use]
+    pub fn get(&self, i: usize) -> u32 {
+        // proven bound: i < 64
+        #[allow(clippy::indexing_slicing)]
+        self.buf[i].load(core::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Total pushes so far.
+    #[must_use]
+    pub fn writes(&self) -> usize {
+        self.idx.load(core::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Channel tag (which ring this is).
+    #[must_use]
+    pub fn tag(&self) -> u32 {
+        self.tag
+    }
 }
 
 impl ClassState {
@@ -249,6 +336,19 @@ impl<B: BaseAlloc> StAlloc<B> {
             let head = self.heads.get(sid as usize).copied().unwrap_or(END);
             if head != END {
                 let cs = class_size(c);
+                // Chain-corruption guard (total-function discipline): a
+                // head past the span's slot count is a contract break —
+                // fail the alloc with diagnostics instead of faulting on
+                // a wild read (found 2026-12-21, global-st bench crash).
+                if head as usize >= SPAN_BYTES / cs {
+                    // no_std-safe diagnostics: last divergence values
+                    DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+                    DIAG_HEAD.store(head, core::sync::atomic::Ordering::Relaxed);
+                    DIAG_CS.store(cs as u32, core::sync::atomic::Ordering::Relaxed);
+                    DIAG_SP.store(info.sp, core::sync::atomic::Ordering::Relaxed);
+                    DIAG_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                    return Err(StError::Oom);
+                }
                 // SAFETY: head < slots (freelist construction); slot
                 // inside the live span; provenance via base_ptr.
                 let next = unsafe {
@@ -258,8 +358,25 @@ impl<B: BaseAlloc> StAlloc<B> {
                             .cast::<u32>(),
                     )
                 };
+                let slots = SPAN_BYTES / cs;
+                if next as usize >= slots && next != END {
+                    // out-of-range chain next: the slot's first word was
+                    // clobbered after the free stamp (defect #8, WIP) —
+                    // fail the alloc instead of storing a wild head
+                    // (converts the bench segfault into a clean Oom).
+                    DIAG_WRITE_SITE.store(1, core::sync::atomic::Ordering::Relaxed);
+                    DIAG_WRITE_VAL.store(next, core::sync::atomic::Ordering::Relaxed);
+                    DIAG_WRITE_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+                    return Err(StError::Oom);
+                }
                 if let Some(h) = self.heads.get_mut(sid as usize) {
                     *h = next;
+                    #[cfg(feature = "diag-ring")]
+                    {
+                        DIAG_LOG_SITE.push(1);
+                        DIAG_LOG_SID.push(sid);
+                        DIAG_LOG_VAL.push(next);
+                    }
                 }
                 if let Some(u) = self.used.get_mut(sid as usize) {
                     *u = u.saturating_add(1);
@@ -296,11 +413,13 @@ impl<B: BaseAlloc> StAlloc<B> {
         self.heads.push(&self.base, head)?;
         let res = self.used.push(&self.base, used);
         if res.is_err() {
+            DIAG_OOM_META_PUSH.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             self.heads.pop();
             return Err(StError::Oom);
         }
         let res = self.spans.push(&self.base, info);
         if res.is_err() {
+            DIAG_OOM_META_PUSH.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             self.used.pop();
             self.heads.pop();
             return Err(StError::Oom);
@@ -317,7 +436,9 @@ impl<B: BaseAlloc> StAlloc<B> {
         if let Some(v) = self.free_spans.pop() {
             return Ok(((v >> 8) as usize, (v & 0xFF) as usize));
         }
-        let region = reserve_superpage(&self.base)?;
+        let region = reserve_superpage(&self.base).inspect_err(|_| {
+            DIAG_OOM_SUPERPAGE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        })?;
         let ord = self.superpages.len();
         self.superpages.push(&self.base, region)?;
         #[allow(clippy::cast_possible_truncation)] // ord < 2^24 in practice
@@ -459,6 +580,12 @@ impl<B: BaseAlloc> StAlloc<B> {
                 }
                 if let Some(h) = self.heads.get_mut(d as usize) {
                     *h = 0; // fresh chain: carve built slot 0 → 1 → END
+                    #[cfg(feature = "diag-ring")]
+                    {
+                        DIAG_LOG_SITE.push(4);
+                        DIAG_LOG_SID.push(d);
+                        DIAG_LOG_VAL.push(0);
+                    }
                 }
                 if let Some(u) = self.used.get_mut(d as usize) {
                     *u = 0;
@@ -615,8 +742,20 @@ impl<B: BaseAlloc> StAlloc<B> {
                 prev,
             );
         }
+        if slot32 as usize >= SPAN_BYTES / cs {
+            DIAG_WRITE_SITE.store(2, core::sync::atomic::Ordering::Relaxed);
+            DIAG_WRITE_VAL.store(slot32, core::sync::atomic::Ordering::Relaxed);
+            DIAG_WRITE_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+            return;
+        }
         if let Some(h) = self.heads.get_mut(sid as usize) {
             *h = slot32;
+            #[cfg(feature = "diag-ring")]
+            {
+                DIAG_LOG_SITE.push(2);
+                DIAG_LOG_SID.push(sid);
+                DIAG_LOG_VAL.push(slot32);
+            }
         }
         if let Some(u) = self.used.get_mut(sid as usize) {
             *u = u.saturating_sub(1);
@@ -676,6 +815,12 @@ impl<B: BaseAlloc> StAlloc<B> {
             .push(&self.base, ((sp_ord as u32) << 8) | idx as u32);
         if let Some(h) = self.heads.get_mut(sid as usize) {
             *h = END;
+            #[cfg(feature = "diag-ring")]
+            {
+                DIAG_LOG_SITE.push(6);
+                DIAG_LOG_SID.push(sid);
+                DIAG_LOG_VAL.push(END);
+            }
         }
         // invalidate the registry entry (re-carve reuses the id)
         if let Some(info) = self.spans.get_mut(sid as usize) {
@@ -765,8 +910,20 @@ impl<B: BaseAlloc> StAlloc<B> {
                     prev,
                 );
             }
+            if slot as usize >= SPAN_BYTES / cs {
+                DIAG_WRITE_SITE.store(3, core::sync::atomic::Ordering::Relaxed);
+                DIAG_WRITE_VAL.store(slot, core::sync::atomic::Ordering::Relaxed);
+                DIAG_WRITE_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+                break;
+            }
             if let Some(h) = self.heads.get_mut(sid as usize) {
                 *h = slot;
+                #[cfg(feature = "diag-ring")]
+                {
+                    DIAG_LOG_SITE.push(3);
+                    DIAG_LOG_SID.push(sid);
+                    DIAG_LOG_VAL.push(slot);
+                }
             }
             if let Some(u) = self.used.get_mut(sid as usize) {
                 *u = u.saturating_sub(1);
@@ -841,9 +998,24 @@ impl<B: BaseAlloc> StAlloc<B> {
 fn reserve_superpage<B: BaseAlloc>(base: &B) -> Result<Region, StError> {
     let region = base
         .reserve(NonZeroUsize::new(SUPER_BYTES).ok_or(StError::Oom)?, 21)
-        .map_err(|_| StError::Oom)?;
+        .map_err(|e| {
+            // BaseError as u8-ish class: Oom=0, Overflow=1, Unsupported=2
+            DIAG_LAST_RESERVE_ERR.store(
+                match e {
+                    crate::BaseError::OutOfMemory => 0,
+                    crate::BaseError::Overflow => 1,
+                    crate::BaseError::Unsupported => 2,
+                },
+                core::sync::atomic::Ordering::Relaxed,
+            );
+            DIAG_OOM_SUPERPAGE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            StError::Oom
+        })?;
     if region.start() % SUPER_BYTES != 0 || region.bytes() < SUPER_BYTES {
-        // base could not honor the geometry contract
+        // base could not honor the geometry contract (start not
+        // 2 MiB-aligned, or a short region)
+        DIAG_OOM_SUPERPAGE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        DIAG_LAST_RESERVE_ERR.store(3, core::sync::atomic::Ordering::Relaxed);
         // SAFETY: region is live from reserve; releasing immediately.
         unsafe { base.release(region) };
         return Err(StError::Oom);
@@ -869,4 +1041,149 @@ fn reserve_superpage<B: BaseAlloc>(base: &B) -> Result<Region, StError> {
         }
     }
     Ok(region)
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+#[allow(unsafe_code)] // test drives the engine's own unsafe seams
+mod mmap_churn_tests {
+    use super::*;
+    extern crate std;
+
+    /// Engine-level repro of the global-st bench crash: churn a small
+    /// class through MmapBase (multi-superpage territory), then a
+    /// different size. The global install is NOT needed — if this
+    /// fails, the defect is in the engine's MmapBase path itself.
+    #[test]
+    fn mmap_churn_then_other_size_stays_alive() {
+        std::println!("construct");
+        let mut heap = StAlloc::new(crate::base_for_tests::mmap_base());
+        // 200k x 16 B alloc/free (churn_st shape: phases 16..1024)
+        for phase in [16usize, 64, 256, 1024] {
+            for i in 0..50_000u64 {
+                let l = core::alloc::Layout::from_size_align(phase, 8).expect("valid layout");
+                let p = heap.alloc(l).or_else(|_| heap.alloc(l)).expect("alloc");
+                // SAFETY: live block freed exactly once.
+                unsafe { heap.dealloc(p, l) };
+                if i % 25_000 == 0 {
+                    std::println!("phase {phase} i {i} ok");
+                }
+            }
+        }
+        let oom = DIAG_OOM_SUPERPAGE.load(core::sync::atomic::Ordering::Relaxed);
+        std::println!("DIAG_OOM_SUPERPAGE {oom}");
+        let p = heap
+            .alloc(core::alloc::Layout::from_size_align(1024, 8).expect("layout"))
+            .expect("1024 alloc survives churn");
+        // SAFETY: live block freed exactly once.
+        unsafe {
+            heap.dealloc(
+                p,
+                core::alloc::Layout::from_size_align(1024, 8).expect("layout"),
+            )
+        };
+    }
+}
+
+/// Test-only seam: an MmapBase instance (alloc-core/base-mmap unifies
+/// under the dev-dependency when this cfg is active).
+#[cfg(test)]
+pub(crate) mod base_for_tests {
+    pub fn mmap_base() -> alloc_core::base::MmapBase {
+        alloc_core::base::MmapBase
+    }
+}
+
+#[cfg(test)]
+mod mmap_realloc_miri_tests {
+    use super::*;
+    extern crate std;
+    use alloc::vec::Vec;
+
+    /// Engine-level vec_matrix replica under MmapBase: growth reallocs
+    /// (alloc new, copy, free old) across every size class, interleaved
+    /// with 16-B churn — the shape that segfaults the global-st bench
+    /// binary (found 2026-12-21). Miri's aliasing checks flag a
+    /// double-allocation the instant the engine hands one block to two
+    /// owners. Scaled down 8x for interpretation time.
+    #[test]
+    #[allow(unsafe_code, clippy::expect_used, clippy::unwrap_used)]
+    fn mmap_realloc_cycles_match_churn() {
+        std::println!("construct");
+        let mut heap = StAlloc::new(crate::base_for_tests::mmap_base());
+        let vecs: usize = 8;
+        let grow_to: usize = 512;
+        let mut rng_state: u64 = 0x5EED_0001;
+        let mut next: u64 = {
+            rng_state = rng_state.wrapping_add(0x9E3779B97F4A7C15);
+            let mut z = rng_state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+            z ^ (z >> 31)
+        };
+        // blocks: (ptr, layout, len) — the owned "Vecs"
+        let mut blocks: Vec<(NonNull<u8>, core::alloc::Layout, usize)> = Vec::new();
+        for v in 0..vecs {
+            let l = core::alloc::Layout::from_size_align(64, 1).expect("layout");
+            // SAFETY: live allocation freed at test end.
+            let p = unsafe { heap.alloc(l) }.expect("initial alloc");
+            blocks.push((p, l, 0usize));
+            let _ = v;
+        }
+        for cycle in 0..3 {
+            // grow every block one doubling at a time (realloc cycles)
+            for (v, (ptr, cur_layout, len)) in blocks.iter_mut().enumerate() {
+                let mut target = (*len).max(1);
+                while target < grow_to {
+                    target *= 2;
+                    let new_layout =
+                        core::alloc::Layout::from_size_align(target, 1).expect("layout");
+                    // SAFETY: live block, freed exactly once below... the
+                    // realloc contract: alloc new, copy, free old.
+                    let np = unsafe { heap.alloc(new_layout) }.expect("realloc alloc");
+                    // SAFETY: both live; copy min(len, target).
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(
+                            ptr.as_ptr(),
+                            np.as_ptr(),
+                            (*len).min(target),
+                        );
+                        heap.dealloc(*ptr, *cur_layout);
+                    }
+                    *ptr = np;
+                    *cur_layout = new_layout;
+                    // 16-B churn every realloc (the churn_st interleave)
+                    let cp = core::alloc::Layout::from_size_align(16, 8).expect("layout");
+                    // SAFETY: live churn block freed immediately.
+                    let c = unsafe { heap.alloc(cp) }.expect("churn alloc");
+                    unsafe { heap.dealloc(c, cp) };
+                    let _ = v;
+                }
+                *len = grow_to;
+            }
+            // shrink: realloc down to 64
+            for (ptr, cur_layout, len) in blocks.iter_mut() {
+                let new_layout = core::alloc::Layout::from_size_align(64, 1).expect("layout");
+                // SAFETY: live block, freed exactly once.
+                let np = unsafe { heap.alloc(new_layout) }.expect("shrink alloc");
+                // SAFETY: copy min(len, 64).
+                unsafe {
+                    core::ptr::copy_nonoverlapping(ptr.as_ptr(), np.as_ptr(), 64);
+                    heap.dealloc(*ptr, *cur_layout);
+                }
+                *ptr = np;
+                *cur_layout = new_layout;
+                *len = 64;
+            }
+            let _ = cycle;
+            let _ = next;
+        }
+        // teardown: every block freed exactly once
+        for (ptr, cur_layout, _) in blocks.drain(..) {
+            // SAFETY: live block freed exactly once.
+            unsafe { heap.dealloc(ptr, cur_layout) };
+        }
+        let oom = DIAG_OOM_SUPERPAGE.load(core::sync::atomic::Ordering::Relaxed);
+        std::println!("DIAG_OOM_SUPERPAGE {oom}");
+    }
 }

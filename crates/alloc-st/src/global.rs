@@ -67,7 +67,31 @@ unsafe impl GlobalAlloc for GlobalStAlloc {
             let heap = &mut *HEAP.0.get();
             match heap.alloc(layout) {
                 Ok(p) => p.as_ptr(),
-                Err(_) => ptr::null_mut(),
+                Err(_) => {
+                    // Corruption diagnostic: the CHAIN-CORRUPT guard
+                    // (alloc_small) records the divergence values here
+                    // before failing — surface them on the abort path,
+                    // where no_std's silent return would lose them.
+                    if crate::DIAG_COUNT.load(core::sync::atomic::Ordering::Relaxed) > 0 {
+                        std::eprintln!(
+                            "CHAIN-CORRUPT sid {} head {} cs {} sp {} (events {})",
+                            crate::DIAG_SID.load(core::sync::atomic::Ordering::Relaxed),
+                            crate::DIAG_HEAD.load(core::sync::atomic::Ordering::Relaxed),
+                            crate::DIAG_CS.load(core::sync::atomic::Ordering::Relaxed),
+                            crate::DIAG_SP.load(core::sync::atomic::Ordering::Relaxed),
+                            crate::DIAG_COUNT.load(core::sync::atomic::Ordering::Relaxed),
+                        );
+                    }
+                    if crate::DIAG_OOM_SUPERPAGE.load(core::sync::atomic::Ordering::Relaxed) > 0 {
+                        std::eprintln!(
+                            "SUPERPAGE-RESERVE-FAILURES {} (last reserve err class {})",
+                            crate::DIAG_OOM_SUPERPAGE.load(core::sync::atomic::Ordering::Relaxed),
+                            crate::DIAG_LAST_RESERVE_ERR
+                                .load(core::sync::atomic::Ordering::Relaxed),
+                        );
+                    }
+                    ptr::null_mut()
+                }
             }
         }
     }
