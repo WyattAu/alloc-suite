@@ -11,7 +11,7 @@ repository.workspace = true
 [lints.rust]
 unsafe_code = "allow"
 missing_docs = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(kani)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(kani)', 'cfg(miri)'] }
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
