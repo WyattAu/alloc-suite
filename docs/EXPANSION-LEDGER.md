@@ -48,7 +48,7 @@ The ledger is the plan; the items are never dropped silently.
 | 30 | Batch super-page reserve | QUEUED |
 | 31 | Span-size split per class | QUEUED |
 | 32 | Prefetch next chain node | QUEUED |
-| 33 | Measurement manifest (numbers→artifacts) | **DONE (policy)** — recorded in BASELINES header rule; enforced when v1.2 lands |
+| 33 | Measurement manifest (numbers→artifacts) | **DONE** — scripts/measure-manifest.sh emits commit/host/artifact-hashes per campaign dir |
 | 34 | Dedicated measurement host / quiesce protocol | QUEUED — top infra item; needs operator window on hosting01 guests |
 
 ## D. Complexity / modularization / dependencies / estate
