@@ -88,3 +88,70 @@ The ledger is the plan; the items are never dropped silently.
 ## Subagent dispatches this turn
 - estate protocol-reimplementation audit (#45) → read-only sweep of WyattAu repos for hand-rolled ring/chain/CAS protocols vs kit versions
 - gate-cost accounting (#47) → wall-time and defect-yield per CI job from the run history
+
+---
+
+# Survey III (2026-12-23) — 55 items
+
+Same states. Survey III's theme: make violations unrepresentable or the
+tooling unlosable (the #8 lesson).
+
+## Done now (this batch)
+- **III#44** push consolidation: `scripts/push.sh` delegates to the estate
+  `ops/hosting/push-verified.sh` when present (self-contained fallback).
+- **III#48/#49** campaign scripts repo-resident (`scripts/campaign/`) and
+  systemd user units prepared (`scripts/systemd/alloc-v12-campaign.*`).
+- **III#29** `scripts/baselines-row.sh`: BASELINES row + geomean from the
+  campaign artifacts (kill criterion printed inline).
+
+## Queued (survey III)
+| # | Item | State |
+|---|---|---|
+| 1 | Unsafe-line coverage policy (100%) | QUEUED |
+| 2 | Unsafe inventory CI gate | QUEUED |
+| 3 | Guard pages around spans (debug) | QUEUED |
+| 4 | Hardware watchpoint replay | QUEUED (needs repro) |
+| 5 | `-Zmiri-many-seeds` | QUEUED |
+| 6 | Model-based spec test (proptest-stateful) | QUEUED |
+| 7 | Layout-space fuzz vs reference | QUEUED |
+| 8 | class_for/class_size exhaustive proptest | QUEUED |
+| 9 | Kani totality for meta_addr/span_index | QUEUED |
+| 10 | Deterministic MT scheduler | QUEUED |
+| 11 | Miri on metadata-growth paths | QUEUED |
+| 12 | Doctests drive the engine under miri | QUEUED |
+| 13 | SpanState enum with method-only transitions | QUEUED |
+| 14 | Typed meta accessors | QUEUED |
+| 15 | Eliminate `let _ =` on fallible pushes | QUEUED |
+| 16 | `let _ =` justification audit | QUEUED |
+| 17 | Test-only Drop leak assert | QUEUED |
+| 18 | Pack SpanInfo (+size test) | QUEUED |
+| 19 | heads+used → one MetaVec<u64> | QUEUED |
+| 20 | Intrusive dead_sids | QUEUED |
+| 21 | Shared push_slot helper | QUEUED |
+| 22 | Delete vestigial meta free_head | QUEUED |
+| 23 | **iai instruction-count budgets per hot fn** | QUEUED (priority 1) |
+| 24 | Static pre-reservation of metadata | QUEUED |
+| 25 | Cache-line align per class slot | QUEUED |
+| 26 | Span metadata overhead ratio | QUEUED |
+| 27 | eBPF uprobe latency (soak) | QUEUED |
+| 28 | bench-hub compare gate | QUEUED |
+| 30 | `Measured-At:` provenance trailer | QUEUED |
+| 31 | ASAN allocator-vs-allocator matrix | QUEUED |
+| 32 | Shared walk_chain helper | QUEUED |
+| 33 | Extract alloc-probe crate | QUEUED |
+| 34 | std Allocator trait impl | QUEUED |
+| 35 | Move MmapBase lib tests to tests/ | QUEUED |
+| 36 | Public API freeze review | QUEUED |
+| 37 | Docs examples for every pub item | QUEUED |
+| 38 | Registry API review | QUEUED |
+| 40 | Consolidate diag statics into a module | QUEUED |
+| 41 | Estate docs gate for the suite | QUEUED |
+| 42 | Kit-catalog registration | QUEUED |
+| 43 | bench-hub permanent consumer | QUEUED |
+| 46 | Monthly protocol-audit automation | QUEUED |
+| 50 | Automation namespace for campaign/audit | QUEUED |
+| 51 | Nightly aggregate workflow | QUEUED |
+| 52 | Mutant-survivor ledger | QUEUED |
+| 53 | Machine-readable defect ledger | QUEUED |
+| 54 | Weekly CI cache refresh | QUEUED |
+| 55 | cargo-binstall on runners | QUEUED |

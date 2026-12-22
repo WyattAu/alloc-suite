@@ -1,0 +1,10 @@
+[Unit]
+Description=alloc-suite v1.2 campaign retry timer
+
+[Timer]
+# Re-arm every 2 hours; the service is oneshot and exits on a valid window.
+OnCalendar=*-*-* 00/2:20:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

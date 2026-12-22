@@ -1,0 +1,15 @@
+[Unit]
+Description=alloc-suite v1.2 BASELINES campaign supervisor
+# Runs the canary-bracketed campaign until a valid window lands.
+# Install (as the user): cp to ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now alloc-v12-campaign.timer
+# Restart=always: the supervisor has died to session restarts three times
+# (2026-12-20..23); systemd is the watchdog the estate already trusts.
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/dev/src/github.com/WyattAu/alloc-suite
+ExecStart=%h/dev/src/github.com/WyattAu/alloc-suite/scripts/campaign/v12_supervisor.sh
+TimeoutStartSec=infinity
+Nice=5

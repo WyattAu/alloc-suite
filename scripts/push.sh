@@ -9,6 +9,13 @@
 #   3. VERIFY AFTER: a SIGTERM'd push fails silently; check
 #      rev-list --count origin/<branch>..<branch> == 0 before claiming done.
 set -euo pipefail
+# Estate consolidation: the canonical wrapper lives in
+# SimpleInfrastructureStack/ops/hosting/push-verified.sh. Use it when the
+# checkout is present; this script is the self-contained fallback.
+ESTATE_PUSH="$HOME/dev/src/github.com/WyattAu/SimpleInfrastructureStack/ops/hosting/push-verified.sh"
+if [ -x "$ESTATE_PUSH" ]; then
+  exec "$ESTATE_PUSH" "${1:-origin}" "${2:-$(git branch --show-current)}"
+fi
 repo=$(basename "$(git rev-parse --show-toplevel)")
 remote=${1:-origin}
 branch=${2:-$(git branch --show-current)}
