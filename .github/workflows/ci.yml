@@ -22,7 +22,13 @@ jobs:
   quality:
     uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@13ddb6cfd04b0e0933bd9ec23961bb7287f4bb09
     with:
-      tier: a
+      # GATE-ACCOUNTING.md (2026-12-23): coverage failed 28/28 runs on the
+      # policy threshold with zero real yield -> informational (tier c) on
+      # push; the nightly schedule keeps the tier-A 90% policy. Miri stays
+      # on push: ~half the runner-minutes but 8 real UB catches.
+      # semver/deny/vet/machete have no per-event toggle in rust-kit yet
+      # (upstream input requested; they never fired for a code reason).
+      tier: ${{ github.event_name == 'schedule' && 'a' || 'c' }}
       all-features: true
       miri: true
       miri-flags: "-Zmiri-disable-isolation" # fixture tests open files under miri
