@@ -64,7 +64,7 @@ The ledger is the plan; the items are never dropped silently.
 | 42 | Extract campaign-runner kit | QUEUED |
 | 43 | conformance-kit GlobalAlloc suite | QUEUED |
 | 44 | Publish alloc-core early (name registration) | QUEUED |
-| 45 | Cross-estate protocol audit | ACTIVE — subagent dispatched |
+| 45 | Cross-estate protocol audit | **DONE** — docs/ESTATE-PROTOCOL-AUDIT.md: 5 divergence risks (metrics-kit seqlock soundness = highest), 4 R0 issue drafts prepared for operator send |
 | 46 | alloc-kit adopts suite cores (S5.12) | QUEUED (schedule) |
 
 ## E. Meta / gates / parallelism / infrastructure
