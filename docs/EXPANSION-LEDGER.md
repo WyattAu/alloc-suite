@@ -155,3 +155,33 @@ tooling unlosable (the #8 lesson).
 | 53 | Machine-readable defect ledger | QUEUED |
 | 54 | Weekly CI cache refresh | QUEUED |
 | 55 | cargo-binstall on runners | QUEUED |
+
+---
+
+# Survey IV (2026-12-23) — 59 items
+
+## Done now
+- **IV#26** `docs/ANALYSIS-SPEC.md`: the pre-registered analysis (bootstrap CI,
+  decision rule, MDE ~10%, no-workload-dropping) BEFORE the numbers exist.
+- **IV#52** `scripts/audit-counters.sh`: every DIAG counter must have a reader
+  (the #8 lesson as a lint) — currently: all counters read.
+- **IV#55** playbook stop rule + time-box appended to DEFECT-CHASE-PLAYBOOK.
+- **IV#57** REQUIREMENTS.md backfilled for alloc-core and alloc-bench (all four
+  crates now carry ledgers).
+- **IV#58** `SECURITY.md`: threat model, attacker-controlled inputs, unsafe
+  surface, what we do NOT claim.
+- **IV#41** (rename/matrix docs): the feature matrix is documented inline in
+  each Cargo.toml; the full matrix doc is queued with the cfg-graph generator.
+
+## Queued (survey IV)
+| # | Item | State |
+|---|---|---|
+| 1–11 | Architecture: class-table search, variable spans, >2048 dedicated, decommit, super-page return, hot-cache, NUMA, rseq, bypass, maintenance thread, coalescing | QUEUED (each names its gate: v1.2 first for perf items; S2.06 for rseq) |
+| 12 | Arena track schedule | QUEUED |
+| 13–14 | miri strict-provenance + track-alloc-id flags | QUEUED (flip after a local pass; not blind) |
+| 15–25 | List-invariant kani, two-oracle cross-check, process crash invariants, GlobalAlloc kani, self-hosted suite run, cross-heap property, 24h ASAN soak, address-pattern stats, deterministic-scheduler fuzz, wasm memory64, alignment sweep | QUEUED |
+| 27–35 | Paired-window design, cycle timing, flamegraphs, glibc tunables, size histograms, drain-share, inline/cold audit, binary-size budget | QUEUED |
+| 36–42 | Remove dedicated_spans, rename pairs, sorted superowners, per-heap lock, Region Copy+Ord, feature matrix doc, rename global feature | QUEUED (36 is a 30-min change) |
+| 43–51 | ds-arena eval, atomic-write-kit, estate.data envelopes, meta-graph registration, playbook->skill, campaign-runner kit, conformance compare, kit catalog, ds-mpmc strangler | QUEUED |
+| 53–56 | Defect-budget rule, tooling ratio, per-ADR falsifiers, abandoned-probe inventory | QUEUED |
+| 59 | REQUIREMENTS backfill (done above) | DONE |

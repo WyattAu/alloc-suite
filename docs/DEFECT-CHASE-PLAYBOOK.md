@@ -46,3 +46,16 @@ eliminates one hypothesis per probe converges.
 - Root cause stated as a mechanism with the counter evidence that proved it.
 - Regression test red on the parent commit.
 - The counters that proved it stay (POST-FIX-PROOF template).
+
+## Stop rule (survey IV F#55)
+If three consecutive probes fail to eliminate a hypothesis, stop probing
+and switch tools: miri (aliasing), ASAN (OOB), hardware watchpoints
+(the writer), or a shadow model (ownership). The #8 arc needed nine
+probes because the early ones were all the same tool; the switch points
+were where it converged.
+
+## Time-box
+A chase that outlives two sessions without a proven mechanism gets a
+written WIP note (state, evidence, next probe) committed to the ledger
+before the session ends. A chase that only lives in a session dies with
+it.
