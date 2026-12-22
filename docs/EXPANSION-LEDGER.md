@@ -182,6 +182,7 @@ tooling unlosable (the #8 lesson).
 | 15–25 | List-invariant kani, two-oracle cross-check, process crash invariants, GlobalAlloc kani, self-hosted suite run, cross-heap property, 24h ASAN soak, address-pattern stats, deterministic-scheduler fuzz, wasm memory64, alignment sweep | QUEUED |
 | 27–35 | Paired-window design, cycle timing, flamegraphs, glibc tunables, size histograms, drain-share, inline/cold audit, binary-size budget | QUEUED |
 | 36–42 | Remove dedicated_spans, rename pairs, sorted superowners, per-heap lock, Region Copy+Ord, feature matrix doc, rename global feature | QUEUED (36 is a 30-min change) |
-| 43–51 | ds-arena eval, atomic-write-kit, estate.data envelopes, meta-graph registration, playbook->skill, campaign-runner kit, conformance compare, kit catalog, ds-mpmc strangler | QUEUED |
+| 43–51 | ds-arena eval, atomic-write-kit, estate.data envelopes, playbook->skill, campaign-runner kit, conformance compare, kit catalog, ds-mpmc strangler | QUEUED |
+| 46 | Meta-graph registration | **DONE (already present)**: graph/estate.meta.graph.json lists alloc-suite (ci true, kind crate) — verified 2026-12-24 |
 | 53–56 | Defect-budget rule, tooling ratio, per-ADR falsifiers, abandoned-probe inventory | QUEUED |
 | 59 | REQUIREMENTS backfill (done above) | DONE |
