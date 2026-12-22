@@ -163,7 +163,7 @@ pub static DIAG_STALE_LIST: core::sync::atomic::AtomicUsize =
 /// Stale current pointers purged during retirement (should be 0).
 pub static DIAG_STALE_CURRENT: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
-/// alloc_small span/class heal events (span was on the wrong class list).
+/// `alloc_small` span/class heal events (span was on the wrong class list).
 pub static DIAG_ALLOC_HEAL: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
 /// dealloc meta/registry class mismatch events.
@@ -185,6 +185,7 @@ pub static DIAG_LOG_SID: DiagRing = DiagRing::new(2);
 /// heads-write ring: values stored.
 #[cfg(feature = "diag-ring")]
 pub static DIAG_LOG_VAL: DiagRing = DiagRing::new(3);
+/// Last reserve failure class (0 Oom, 1 Overflow, 2 Unsupported, 3 geometry).
 pub static DIAG_LAST_RESERVE_ERR: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
 
@@ -225,6 +226,7 @@ pub struct DiagRing {
 
 #[cfg(feature = "diag-ring")]
 impl DiagRing {
+    /// Ring tagged `tag` (the channel id, readable after the fact).
     #[must_use]
     pub const fn new(tag: u32) -> Self {
         Self {
@@ -234,6 +236,7 @@ impl DiagRing {
         }
     }
 
+    /// Record `v` at the next ring position (wraps at the fixed size).
     pub fn push(&self, v: u32) {
         let i = self.idx.fetch_add(1, core::sync::atomic::Ordering::Relaxed) % 4096;
         // proven bound: i < 64 (mod above)
@@ -442,6 +445,7 @@ impl<B: BaseAlloc> StAlloc<B> {
             // walk read garbage at the wrong stride.
             if info.class_idx as usize != c {
                 DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+                #[allow(clippy::cast_possible_truncation)] // class < CLASS_COUNT
                 DIAG_HEAD.store(c as u32, core::sync::atomic::Ordering::Relaxed); // requested class
                 DIAG_CS.store(info.class_idx, core::sync::atomic::Ordering::Relaxed); // real class
                 DIAG_ALLOC_HEAL.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
@@ -846,6 +850,7 @@ impl<B: BaseAlloc> StAlloc<B> {
         // span will be filed under the wrong class list.
         if !info.dedicated && info.class_idx as usize != c {
             DIAG_SID.store(sid, core::sync::atomic::Ordering::Relaxed);
+            #[allow(clippy::cast_possible_truncation)] // class < CLASS_COUNT
             DIAG_HEAD.store(c as u32, core::sync::atomic::Ordering::Relaxed); // meta class
             DIAG_CS.store(info.class_idx, core::sync::atomic::Ordering::Relaxed); // registry class
             DIAG_META_CLASS_MISMATCH.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
@@ -938,14 +943,18 @@ impl<B: BaseAlloc> StAlloc<B> {
         // list the span does not belong to would resolve to the NEW span
         // after sid reuse (the cross-list mechanism). Normally removes zero
         // or one; stale purges are counted for the ledger.
+        #[allow(clippy::needless_range_loop)] // k is both a list selector and compared to c
         for k in 0..CLASS_COUNT {
+            #[allow(clippy::indexing_slicing)] // k < CLASS_COUNT
             if k != c && self.classes[k].current == Some(sid) {
                 self.classes[k].current = None;
                 DIAG_STALE_CURRENT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
             loop {
                 let mut hit = false;
-                for list in [&mut self.classes[k].available, &mut self.classes[k].full] {
+                #[allow(clippy::indexing_slicing)] // k < CLASS_COUNT
+                let lists = [&mut self.classes[k].available, &mut self.classes[k].full];
+                for list in lists {
                     if let Some(p) = list.iter().position(|&s| s == sid) {
                         // proven bound: p < list.len()
                         #[allow(clippy::indexing_slicing)]
