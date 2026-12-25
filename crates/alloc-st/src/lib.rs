@@ -59,6 +59,7 @@ const END: u32 = u32::MAX;
 /// Shadow ownership table (diag-ring): direct-mapped addr -> state.
 /// 1 = allocated. Collisions are detected and reported, never silently
 /// believed: entry stores the FULL address.
+#[cfg(feature = "diag-ring")]
 pub struct ShadowOwnership {
     addr: [core::sync::atomic::AtomicUsize; 1 << 20],
     state: [core::sync::atomic::AtomicU8; 1 << 20],
@@ -68,6 +69,7 @@ pub struct ShadowOwnership {
     last_kind: core::sync::atomic::AtomicU32, // 1 = double alloc, 2 = double free
 }
 
+#[cfg(feature = "diag-ring")]
 impl ShadowOwnership {
     #[allow(clippy::large_stack_arrays)] // const-initialized static: never a real stack array
     const fn new() -> Self {
@@ -1268,7 +1270,7 @@ mod mmap_churn_tests {
             heap.dealloc(
                 p,
                 core::alloc::Layout::from_size_align(1024, 8).expect("layout"),
-            )
+            );
         };
     }
 }

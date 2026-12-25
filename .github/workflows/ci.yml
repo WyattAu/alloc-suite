@@ -29,6 +29,7 @@ jobs:
       # semver/deny/vet/machete have no per-event toggle in rust-kit yet
       # (upstream input requested; they never fired for a code reason).
       tier: ${{ github.event_name == 'schedule' && 'a' || 'c' }}
+      wasm: true          # io-lanes wasm lane (packet 04/25)
       all-features: true
       miri: true
       miri-flags: "-Zmiri-disable-isolation" # fixture tests open files under miri

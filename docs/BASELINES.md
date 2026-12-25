@@ -70,3 +70,17 @@ comparisons wait for canary-gated pairs).
    ops, combined-run churn 9,547 -> 105 ns/op.
 5. `Region` provenance (`NonNull` carried, `with_addr` everywhere):
    miri noalloc UB -> clean.
+
+## v1.2 voided window (2026-12-23) — discarded, do not cite
+
+One supervisor attempt produced both variant files but VOIDED at the
+B->C bracket (2.45% calibration drift vs the 2.0% floor) and was then
+found to be **instrumentation-contaminated**: `global-st` still implied
+`alloc-st/diag-ring`, so the alloc-st variant carried the heads-write
+ring + shadow-ownership hooks on every hot path. The resulting numbers
+(st ≈ 2.8x geomean vs mimalloc on common workloads) measure the probes,
+not the ADR-0013 engine, and are discarded.
+
+Fix (2026-12-25): `diag-ring` is now an explicit opt-in (`alloc-st/diag-ring`
+behind alloc-bench's own `diag-ring` feature); measurement builds are
+clean. The kill criterion still needs two canary-gated CLEAN windows.
