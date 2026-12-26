@@ -84,3 +84,25 @@ not the ADR-0013 engine, and are discarded.
 Fix (2026-12-25): `diag-ring` is now an explicit opt-in (`alloc-st/diag-ring`
 behind alloc-bench's own `diag-ring` feature); measurement builds are
 clean. The kill criterion still needs two canary-gated CLEAN windows.
+
+## v1.2 window 1 (2026-12-26) — valid pair, orientation
+
+First canary-gated CLEAN pair (diag-ring contamination removed; brackets:
+A→B 0.17%, B→C 0.11%, C→D 0.77%, all ≤ 2.0% floor). Analysis per
+docs/ANALYSIS-SPEC.md; artifacts in results/v12/win1/ (+ MANIFEST.md).
+
+| workload | alloc-st | mimalloc | ratio |
+|---|---|---|---|
+| churn_st | 243 | 30 | 8.10x |
+| vec_matrix | 147 | 148 | 0.99x |
+| larson_t1 | 110 | 32 | 3.44x |
+| malloc_large | 1760664 | 472351 | 3.73x |
+| sh6bench | 87 | 71 | 1.23x |
+| serde_churn | 111 | 61 | 1.82x |
+
+Geomean **2.47x**; bootstrap 95% CI (workload resample, 10k) **[1.42x, 4.50x]**.
+Per the pre-registered rule the kill criterion reads from the SECOND
+window; window 1 is pivot-indicated (entire CI above 1.30x) pending
+confirmation. Notable: churn_st regressed vs the opt1 baseline (39) —
+hypothesis: retire-on-empty + re-carve chain rebuild under churn (the
+ADR-0013 lifecycle), to be tested after the decision, not before.

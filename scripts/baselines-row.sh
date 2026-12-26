@@ -8,15 +8,21 @@ a=${2:-alloc-st}
 b=${3:-mimalloc}
 [ -f "$dir/st.iai" ] && [ -f "$dir/mi.iai" ] || { echo "missing $dir/{st,mi}.iai" >&2; exit 1; }
 
-paste <(awk '{print $1, $3}' "$dir/st.iai") <(awk '{print $3}' "$dir/mi.iai") |
-  awk -v A="$a" -v B="$b" '
-    BEGIN { print "| workload | " A " | " B " | ratio |"; print "|---|---|---|---|"; n=0; la=0; lb=0 }
-    $2 > 0 && $3 > 0 {
-      r = $2 / $3; printf "| %s | %s | %s | %.2fx |\n", $1, $2, $3, r
-      la += log($2); lb += log($3); n++
-    }
-    END {
-      if (n > 0) printf "\ngeomean ratio (%s / %s): %.2fx  -- kill criterion: <= 1.3x\n", A, B, exp(la/n)/exp(lb/n)
-    }'
+# join by workload NAME (the variants emit different workload sets/orderings;
+# a positional paste silently misaligns rows — found 2026-12-26)
+awk -v A="$a" -v B="$b" '
+  FNR==NR { if ($1 != "suite_peak_rss_kb") v[$1] = $3 + 0; next }
+  $1 == "suite_peak_rss_kb" { next }
+  ($1 in v) && $3 > 0 {
+    r = v[$1] / ($3 + 0)
+    printf "| %s | %s | %s | %.2fx |\n", $1, v[$1], $3, r
+    la += log(v[$1]); lb += log($3 + 0); n++
+  }
+  END { }' "$dir/st.iai" "$dir/mi.iai"
+awk -v A="$a" -v B="$b" '
+  FNR==NR { if ($1 != "suite_peak_rss_kb") v[$1] = $3 + 0; next }
+  $1 == "suite_peak_rss_kb" { next }
+  ($1 in v) && $3 > 0 { la += log(v[$1]); lb += log($3 + 0); n++ }
+  END { if (n > 0) printf "\ngeomean ratio (%s / %s): %.2fx over %d workloads -- kill criterion: <= 1.3x\n", A, B, exp(la/n)/exp(lb/n), n }' "$dir/st.iai" "$dir/mi.iai" | tail -1
 echo
 echo "Attach the manifest: scripts/measure-manifest.sh $dir v1.2"
