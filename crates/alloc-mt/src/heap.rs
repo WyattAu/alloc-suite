@@ -30,7 +30,11 @@ use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use alloc_core::base::{BaseAlloc, MmapBase};
+use alloc_core::base::BaseAlloc;
+#[cfg(unix)]
+use alloc_core::base::MmapBase;
+#[cfg(not(unix))]
+use alloc_core::base::StaticBase as DefaultBase;
 use alloc_st::StAlloc;
 use alloc_st::StError as AllocError;
 use core::ptr::{self, NonNull};
@@ -50,8 +54,13 @@ struct HeapSlot<B> {
     synced_dedicated: AtomicUsize,
 }
 
-/// The multithreaded allocator front-end over `MmapBase`.
-pub struct Registry<B = MmapBase> {
+/// The multithreaded allocator front-end (default base: `MmapBase` on
+/// unix, `StaticBase` elsewhere — MmapBase does not exist on wasm).
+#[cfg(unix)]
+type RegistryDefaultBase = MmapBase;
+#[cfg(not(unix))]
+type RegistryDefaultBase = DefaultBase;
+pub struct Registry<B = RegistryDefaultBase> {
     heaps: Vec<HeapSlot<B>>,
     /// Bookkeeping touched on registration/decommission only.
     bookkeeping: Mutex<Bookkeeping>,
@@ -382,6 +391,7 @@ impl<B: BaseAlloc> Registry<B> {
     }
 }
 
+#[cfg(unix)]
 impl Registry<MmapBase> {
     /// A registry of `n` mmap-backed heaps (the production shape).
     #[must_use]
