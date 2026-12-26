@@ -25,7 +25,7 @@ prop_compose! {
 }
 
 proptest! {
-    /// P1: class_for never under-serves, never mis-aligns, is minimal.
+    /// P1: `class_for` never under-serves, never mis-aligns, is minimal.
     #[test]
     fn p1_class_for_contract(size in arb_small_size(), align in arb_pow2_align()) {
         if let Some(i) = class_for(size, align) {

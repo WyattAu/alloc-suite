@@ -46,9 +46,12 @@ use alloc_core::superpage::{
     meta_addr, SpanMeta, SpanState, SPANS_PER_SUPER, SPAN_BYTES, SUPER_BYTES,
 };
 
-#[cfg(feature = "global")]
+// The global allocator rides MmapBase, which is cfg(unix) in alloc-core:
+// on wasm32-unknown-unknown there is no MmapBase and no global allocator
+// (the wasm lane serves StaticBase). Gate must match or the wasm check breaks.
+#[cfg(all(feature = "global", unix))]
 pub mod global;
-#[cfg(feature = "global")]
+#[cfg(all(feature = "global", unix))]
 pub use global::GlobalStAlloc;
 
 /// End-of-freelist marker (slot-index space).
