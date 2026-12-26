@@ -54,12 +54,14 @@ struct HeapSlot<B> {
     synced_dedicated: AtomicUsize,
 }
 
-/// The multithreaded allocator front-end (default base: `MmapBase` on
-/// unix, `StaticBase` elsewhere — MmapBase does not exist on wasm).
+// Default base alias: `MmapBase` on unix; `StaticBase` elsewhere
+// (`MmapBase` does not exist on wasm targets).
 #[cfg(unix)]
 type RegistryDefaultBase = MmapBase;
 #[cfg(not(unix))]
 type RegistryDefaultBase = DefaultBase;
+
+/// The multithreaded allocator front-end over heap slots.
 pub struct Registry<B = RegistryDefaultBase> {
     heaps: Vec<HeapSlot<B>>,
     /// Bookkeeping touched on registration/decommission only.
