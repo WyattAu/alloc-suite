@@ -27,6 +27,7 @@ multiple_crate_versions = "allow"
 loom = { version = "0.7", optional = true }
 alloc-core = { path = "../alloc-core", default-features = false }
 alloc-st = { path = "../alloc-st", default-features = false, features = ["global"] }
+proptest = { version = "1", optional = true }
 
 [features]
 default = []
@@ -35,5 +36,8 @@ default = []
 loom = ["dep:loom"]
 # Mmap-backed registry variant (Registry<MmapBase> tests).
 mmap = ["alloc-core/base-mmap"]
+# Property-based cross-heap tests (activates the proptest dev-dependency).
+proptest = ["dep:proptest"]
+
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

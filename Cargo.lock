@@ -35,6 +35,7 @@ dependencies = [
  "alloc-core",
  "alloc-st",
  "loom",
+ "proptest",
 ]
 
 [[package]]
