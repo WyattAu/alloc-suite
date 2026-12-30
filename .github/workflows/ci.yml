@@ -34,6 +34,10 @@ jobs:
       miri: true
       miri-flags: "-Zmiri-disable-isolation" # fixture tests open files under miri
       machete: true
+      # deterministic instruction-count perf gate (ADR-0022): cycles vary
+      # with co-tenant load, instructions don't — this gate works during
+      # build storms (survey III #23)
+      iai: true
       coverage-test-threads: "4"
   # Model-checking gate (A3): the cfg(kani) harnesses in alloc-core
   # (src/verify.rs). Pin = the version local evidence was produced with;

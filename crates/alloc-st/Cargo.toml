@@ -38,6 +38,7 @@ global = ["alloc-core/base-mmap", "alloc-core/base-static"]
 base-static = ["alloc-core/base-static"]
 
 [dev-dependencies]
+iai-callgrind = { version = "0.14", features = ["client_requests"] }
 # mmap churn tests (base_seams pattern): alloc-core/base-mmap unifies in
 # test builds so the MmapBase engine path is unit-testable here.
 alloc-core = { path = "../alloc-core", features = ["base-mmap"] }
