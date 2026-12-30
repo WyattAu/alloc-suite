@@ -1,7 +1,7 @@
 {
   "data": {
-    "collected_at": "2026-12-29T05:02:30Z",
-    "commit": "7a2cbd8",
+    "collected_at": "2026-12-30T18:48:52Z",
+    "commit": "bd661a4",
     "families": {
       "bench": {
         "data": {
@@ -11,7 +11,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.bench",
-        "updated_at": "2026-12-29T05:02:28Z",
+        "updated_at": "2026-12-30T18:48:50Z",
         "ver": 1
       },
       "cargo": {
@@ -25,43 +25,43 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.cargo",
-        "updated_at": "2026-12-29T05:02:25Z",
+        "updated_at": "2026-12-30T18:48:46Z",
         "ver": 1
       },
       "ci": {
         "data": {
           "last_failure": {
-            "at": "2026-12-28T15:58:04Z",
+            "at": "2026-12-30T13:54:14Z",
             "workflow": "CI"
           },
-          "pass_rate": 0.5,
+          "pass_rate": 0.483,
           "repo": "WyattAu/alloc-suite",
           "runs_completed": 60,
-          "runs_success": 30,
+          "runs_success": 29,
           "source": "https://github.com/WyattAu/alloc-suite/actions",
           "status": "ok",
           "window_days": 30
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.ci",
-        "updated_at": "2026-12-29T05:02:27Z",
+        "updated_at": "2026-12-30T18:48:48Z",
         "ver": 1
       },
       "code": {
         "data": {
           "edition": "2021",
           "features": 0,
-          "files": 42,
-          "lines": 7402,
+          "files": 43,
+          "lines": 7472,
           "msrv": "1.85",
           "source": "source scan + Cargo.toml",
           "status": "ok",
-          "unsafe_blocks": 223,
-          "unwrap_expect": 168
+          "unsafe_blocks": 227,
+          "unwrap_expect": 173
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.code",
-        "updated_at": "2026-12-29T05:02:27Z",
+        "updated_at": "2026-12-30T18:48:49Z",
         "ver": 1
       },
       "competitors": {
@@ -85,7 +85,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.competitors",
-        "updated_at": "2026-12-29T05:02:28Z",
+        "updated_at": "2026-12-30T18:48:50Z",
         "ver": 1
       },
       "docs": {
@@ -99,40 +99,48 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.docs",
-        "updated_at": "2026-12-29T05:02:28Z",
+        "updated_at": "2026-12-30T18:48:50Z",
         "ver": 1
       },
       "git": {
         "data": {
-          "commits_90d": 95,
+          "commits_90d": 99,
           "contributors": 1,
-          "last_commit_age_days": 1,
+          "last_commit_age_days": 0,
           "source": "git log/shortlog/tag",
           "status": "ok",
           "tags": 0
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.git",
-        "updated_at": "2026-12-29T05:02:28Z",
+        "updated_at": "2026-12-30T18:48:50Z",
         "ver": 1
       },
       "graph": {
         "data": {
           "deps_direct": 0,
-          "duplicate_crates": 1,
+          "duplicate_crates": 3,
           "duplicates": [
+            {
+              "crate": "shlex",
+              "versions": 2
+            },
+            {
+              "crate": "syn",
+              "versions": 2
+            },
             {
               "crate": "windows-link",
               "versions": 2
             }
           ],
-          "lock_packages": 78,
+          "lock_packages": 110,
           "source": "Cargo.lock",
           "status": "ok"
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.graph",
-        "updated_at": "2026-12-29T05:02:28Z",
+        "updated_at": "2026-12-30T18:48:50Z",
         "ver": 1
       },
       "platform": {
@@ -151,15 +159,15 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.platform",
-        "updated_at": "2026-12-29T05:02:27Z",
+        "updated_at": "2026-12-30T18:48:49Z",
         "ver": 1
       },
       "progress": {
         "data": {
-          "files": 42,
+          "files": 43,
           "fixme": 0,
           "hack": 0,
-          "lines": 7402,
+          "lines": 7472,
           "open_issues": 0,
           "source": "source scan (raw word counts incl. tests) + GitHub open issues+PRs",
           "status": "ok",
@@ -167,7 +175,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.progress",
-        "updated_at": "2026-12-29T05:02:29Z",
+        "updated_at": "2026-12-30T18:48:51Z",
         "ver": 1
       },
       "secrets": {
@@ -179,7 +187,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.secrets",
-        "updated_at": "2026-12-29T05:02:29Z",
+        "updated_at": "2026-12-30T18:48:51Z",
         "ver": 1
       },
       "security": {
@@ -187,11 +195,13 @@
           "advisories": [],
           "advisories_open": 0,
           "source": "cargo audit (alloc-suite)",
-          "status": "ok"
+          "status": "ok",
+          "vulns": 0,
+          "warnings": 2
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.security",
-        "updated_at": "2026-12-29T05:02:27Z",
+        "updated_at": "2026-12-30T18:48:49Z",
         "ver": 1
       },
       "size": {
@@ -201,7 +211,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.size",
-        "updated_at": "2026-12-29T05:02:28Z",
+        "updated_at": "2026-12-30T18:48:50Z",
         "ver": 1
       }
     },
@@ -353,7 +363,7 @@
         "name": "ci.pass_rate.30d",
         "source": "https://github.com/WyattAu/alloc-suite/actions",
         "unit": "ratio",
-        "value": 0.5
+        "value": 0.483
       },
       {
         "label": "measured",
@@ -365,37 +375,51 @@
       {
         "label": "measured",
         "name": "security.advisories.open",
-        "source": "cargo audit",
+        "source": "cargo audit (alloc-suite)",
         "unit": "count",
         "value": 0
+      },
+      {
+        "label": "measured",
+        "name": "security.vulns",
+        "source": "cargo audit (alloc-suite)",
+        "unit": "count",
+        "value": 0
+      },
+      {
+        "label": "measured",
+        "name": "security.warnings",
+        "source": "cargo audit (alloc-suite)",
+        "unit": "count",
+        "value": 2
       },
       {
         "label": "measured",
         "name": "code.lines",
         "source": "source scan + Cargo.toml",
         "unit": "count",
-        "value": 7402
+        "value": 7472
       },
       {
         "label": "measured",
         "name": "code.files",
         "source": "source scan + Cargo.toml",
         "unit": "count",
-        "value": 42
+        "value": 43
       },
       {
         "label": "measured",
         "name": "code.unsafe_blocks",
         "source": "source scan + Cargo.toml",
         "unit": "count",
-        "value": 223
+        "value": 227
       },
       {
         "label": "measured",
         "name": "code.unwraps",
         "source": "source scan + Cargo.toml",
         "unit": "count",
-        "value": 168
+        "value": 173
       },
       {
         "label": "measured",
@@ -409,7 +433,7 @@
         "name": "graph.lock_packages",
         "source": "Cargo.lock",
         "unit": "count",
-        "value": 78
+        "value": 110
       },
       {
         "label": "measured",
@@ -423,7 +447,7 @@
         "name": "graph.duplicate_crates",
         "source": "Cargo.lock",
         "unit": "count",
-        "value": 1
+        "value": 3
       },
       {
         "label": "measured",
@@ -459,6 +483,6 @@
   },
   "fmt": "estate.data",
   "kind": "estate.metrics.snapshot",
-  "updated_at": "2026-12-29T05:02:30Z",
+  "updated_at": "2026-12-30T18:48:52Z",
   "ver": 1
 }
