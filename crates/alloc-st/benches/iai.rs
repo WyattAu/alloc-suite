@@ -5,6 +5,13 @@
 //! Each benchmark counts ONE engine operation from a warm, primed span.
 //! Budgets live in docs/IAI-BUDGETS.md; iai-callgrind fails >5% vs the
 //! parent baseline by default.
+//!
+//! STATUS (2026-12-28): compiles; the runner discovery is a scoped
+//! follow-up — libtest reports "running 0 tests" under the callgrind
+//! runner, so the #[library_benchmark] expansion isn't producing test
+//! fns (likely an iai-callgrind 0.14 API detail; check the docs vs our
+//! `#[bench::warm(engine())]` setup form). The ns/op suite continues to
+//! gate until this lands.
 
 use iai_callgrind::{client_requests, library_benchmark, library_benchmark_group, main};
 
