@@ -46,14 +46,14 @@ fn engine() -> &'static mut StAlloc<StaticBase> {
 // the budget lives in docs/IAI-BUDGETS.md).
 #[library_benchmark]
 #[bench::warm(engine())]
-fn bench_alloc16(mut heap: StAlloc<StaticBase>) -> std::ptr::NonNull<u8> {
+fn bench_alloc16(heap: &mut StAlloc<StaticBase>) -> std::ptr::NonNull<u8> {
     heap.alloc(layout16()).expect("alloc")
 }
 
 // One 16-B alloc+free round trip.
 #[library_benchmark]
 #[bench::warm(engine())]
-fn bench_alloc_free16(mut heap: StAlloc<StaticBase>) {
+fn bench_alloc_free16(heap: &mut StAlloc<StaticBase>) {
     let p = heap.alloc(layout16()).expect("alloc");
     // SAFETY: live block freed exactly once.
     unsafe { heap.dealloc(p, layout16()) };
