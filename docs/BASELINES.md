@@ -61,6 +61,17 @@ work, not a patch. Round 2 closed with no measurement claims (machine
 load variance ±40% made the day's numbers unusable; per PRE-REG v7 the
 comparisons wait for canary-gated pairs).
 
+## HOST CHANGE amendment (2026-12-31, pre-registered before v1.2 numbers)
+
+The workstation cannot deliver the protocol's own ≤2% canary floor: 12+
+voided windows over 4 days (co-tenant desktop load 17–54, evidenced in
+results/v12/run.log VOID lines). v1.2 moves to **hosting01** (R730, 32t,
+server load profile), pinned to cores 24–27. All v1.2 numbers are
+hosting01 numbers; the workstation's three reproducible st.iai passes
+(churn 238–243, larson 107–110, serde 111–113) remain valid
+engine-consistency evidence but are not the BASELINES row. The protocol
+(the canary floor, seed, rounds) is unchanged — only the host.
+
 ## What each fix on the way here was worth (the campaign found them)
 
 1. Metadata self-allocation re-entrancy (ADR-0012): segfault -> MetaVec.
