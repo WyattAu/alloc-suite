@@ -1,7 +1,7 @@
 {
   "data": {
-    "collected_at": "2026-12-31T05:03:23Z",
-    "commit": "f34406b",
+    "collected_at": "2027-01-01T05:02:38Z",
+    "commit": "74ffe99",
     "families": {
       "bench": {
         "data": {
@@ -11,7 +11,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.bench",
-        "updated_at": "2026-12-31T05:03:21Z",
+        "updated_at": "2027-01-01T05:02:36Z",
         "ver": 1
       },
       "cargo": {
@@ -25,13 +25,13 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.cargo",
-        "updated_at": "2026-12-31T05:03:16Z",
+        "updated_at": "2027-01-01T05:02:32Z",
         "ver": 1
       },
       "ci": {
         "data": {
           "last_failure": {
-            "at": "2026-12-30T18:51:18Z",
+            "at": "2026-12-31T21:42:14Z",
             "workflow": "CI"
           },
           "pass_rate": 0.483,
@@ -44,15 +44,15 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.ci",
-        "updated_at": "2026-12-31T05:03:18Z",
+        "updated_at": "2027-01-01T05:02:34Z",
         "ver": 1
       },
       "code": {
         "data": {
           "edition": "2021",
           "features": 0,
-          "files": 43,
-          "lines": 7472,
+          "files": 44,
+          "lines": 7552,
           "msrv": "1.85",
           "source": "source scan + Cargo.toml",
           "status": "ok",
@@ -61,7 +61,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.code",
-        "updated_at": "2026-12-31T05:03:20Z",
+        "updated_at": "2027-01-01T05:02:35Z",
         "ver": 1
       },
       "competitors": {
@@ -85,7 +85,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.competitors",
-        "updated_at": "2026-12-31T05:03:21Z",
+        "updated_at": "2027-01-01T05:02:36Z",
         "ver": 1
       },
       "docs": {
@@ -99,12 +99,12 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.docs",
-        "updated_at": "2026-12-31T05:03:21Z",
+        "updated_at": "2027-01-01T05:02:36Z",
         "ver": 1
       },
       "git": {
         "data": {
-          "commits_90d": 100,
+          "commits_90d": 104,
           "contributors": 1,
           "last_commit_age_days": 0,
           "source": "git log/shortlog/tag",
@@ -113,7 +113,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.git",
-        "updated_at": "2026-12-31T05:03:21Z",
+        "updated_at": "2027-01-01T05:02:36Z",
         "ver": 1
       },
       "graph": {
@@ -140,7 +140,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.graph",
-        "updated_at": "2026-12-31T05:03:21Z",
+        "updated_at": "2027-01-01T05:02:36Z",
         "ver": 1
       },
       "platform": {
@@ -159,15 +159,15 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.platform",
-        "updated_at": "2026-12-31T05:03:20Z",
+        "updated_at": "2027-01-01T05:02:35Z",
         "ver": 1
       },
       "progress": {
         "data": {
-          "files": 43,
+          "files": 44,
           "fixme": 0,
           "hack": 0,
-          "lines": 7472,
+          "lines": 7552,
           "open_issues": 0,
           "source": "source scan (raw word counts incl. tests) + GitHub open issues+PRs",
           "status": "ok",
@@ -175,7 +175,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.progress",
-        "updated_at": "2026-12-31T05:03:21Z",
+        "updated_at": "2027-01-01T05:02:37Z",
         "ver": 1
       },
       "secrets": {
@@ -187,7 +187,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.secrets",
-        "updated_at": "2026-12-31T05:03:22Z",
+        "updated_at": "2027-01-01T05:02:37Z",
         "ver": 1
       },
       "security": {
@@ -201,7 +201,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.security",
-        "updated_at": "2026-12-31T05:03:20Z",
+        "updated_at": "2027-01-01T05:02:35Z",
         "ver": 1
       },
       "size": {
@@ -211,7 +211,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.size",
-        "updated_at": "2026-12-31T05:03:21Z",
+        "updated_at": "2027-01-01T05:02:36Z",
         "ver": 1
       }
     },
@@ -228,6 +228,10 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 0.483
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 0.483
         }
       ],
       "ci.runs_completed.30d": [
@@ -241,6 +245,10 @@
         },
         {
           "ts": "2026-12-30T18:48:52Z",
+          "value": 60.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
           "value": 60.0
         }
       ],
@@ -256,6 +264,10 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 43.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 43.0
         }
       ],
       "code.lines": [
@@ -269,6 +281,10 @@
         },
         {
           "ts": "2026-12-30T18:48:52Z",
+          "value": 7472.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
           "value": 7472.0
         }
       ],
@@ -284,6 +300,10 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 227.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 227.0
         }
       ],
       "code.unwraps": [
@@ -297,6 +317,10 @@
         },
         {
           "ts": "2026-12-30T18:48:52Z",
+          "value": 173.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
           "value": 173.0
         }
       ],
@@ -312,6 +336,10 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 0.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
         }
       ],
       "graph.duplicate_crates": [
@@ -325,6 +353,10 @@
         },
         {
           "ts": "2026-12-30T18:48:52Z",
+          "value": 3.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
           "value": 3.0
         }
       ],
@@ -340,6 +372,10 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 110.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 110.0
         }
       ],
       "progress.fixme": [
@@ -353,6 +389,10 @@
         },
         {
           "ts": "2026-12-30T18:48:52Z",
+          "value": 0.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
           "value": 0.0
         }
       ],
@@ -368,6 +408,10 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 0.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
         }
       ],
       "progress.todo": [
@@ -381,6 +425,10 @@
         },
         {
           "ts": "2026-12-30T18:48:52Z",
+          "value": 2.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
           "value": 2.0
         }
       ],
@@ -396,6 +444,10 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 0.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
         }
       ],
       "security.secrets_found": [
@@ -410,6 +462,30 @@
         {
           "ts": "2026-12-30T18:48:52Z",
           "value": 0.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
+        }
+      ],
+      "security.vulns": [
+        {
+          "ts": "2026-12-30T18:48:52Z",
+          "value": 0.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
+        }
+      ],
+      "security.warnings": [
+        {
+          "ts": "2026-12-30T18:48:52Z",
+          "value": 2.0
+        },
+        {
+          "ts": "2026-12-31T05:03:23Z",
+          "value": 2.0
         }
       ]
     },
@@ -454,14 +530,14 @@
         "name": "code.lines",
         "source": "source scan + Cargo.toml",
         "unit": "count",
-        "value": 7472
+        "value": 7552
       },
       {
         "label": "measured",
         "name": "code.files",
         "source": "source scan + Cargo.toml",
         "unit": "count",
-        "value": 43
+        "value": 44
       },
       {
         "label": "measured",
@@ -539,6 +615,6 @@
   },
   "fmt": "estate.data",
   "kind": "estate.metrics.snapshot",
-  "updated_at": "2026-12-31T05:03:23Z",
+  "updated_at": "2027-01-01T05:02:38Z",
   "ver": 1
 }
