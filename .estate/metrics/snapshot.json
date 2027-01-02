@@ -1,7 +1,7 @@
 {
   "data": {
-    "collected_at": "2027-01-01T05:02:38Z",
-    "commit": "74ffe99",
+    "collected_at": "2027-01-02T05:03:05Z",
+    "commit": "c877fe3",
     "families": {
       "bench": {
         "data": {
@@ -11,7 +11,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.bench",
-        "updated_at": "2027-01-01T05:02:36Z",
+        "updated_at": "2027-01-02T05:03:03Z",
         "ver": 1
       },
       "cargo": {
@@ -25,26 +25,26 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.cargo",
-        "updated_at": "2027-01-01T05:02:32Z",
+        "updated_at": "2027-01-02T05:02:59Z",
         "ver": 1
       },
       "ci": {
         "data": {
           "last_failure": {
-            "at": "2026-12-31T21:42:14Z",
+            "at": "2027-01-01T14:44:41Z",
             "workflow": "CI"
           },
-          "pass_rate": 0.483,
+          "pass_rate": 0.467,
           "repo": "WyattAu/alloc-suite",
           "runs_completed": 60,
-          "runs_success": 29,
+          "runs_success": 28,
           "source": "https://github.com/WyattAu/alloc-suite/actions",
           "status": "ok",
           "window_days": 30
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.ci",
-        "updated_at": "2027-01-01T05:02:34Z",
+        "updated_at": "2027-01-02T05:03:00Z",
         "ver": 1
       },
       "code": {
@@ -61,7 +61,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.code",
-        "updated_at": "2027-01-01T05:02:35Z",
+        "updated_at": "2027-01-02T05:03:02Z",
         "ver": 1
       },
       "competitors": {
@@ -85,7 +85,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.competitors",
-        "updated_at": "2027-01-01T05:02:36Z",
+        "updated_at": "2027-01-02T05:03:03Z",
         "ver": 1
       },
       "docs": {
@@ -99,12 +99,12 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.docs",
-        "updated_at": "2027-01-01T05:02:36Z",
+        "updated_at": "2027-01-02T05:03:03Z",
         "ver": 1
       },
       "git": {
         "data": {
-          "commits_90d": 104,
+          "commits_90d": 105,
           "contributors": 1,
           "last_commit_age_days": 0,
           "source": "git log/shortlog/tag",
@@ -113,7 +113,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.git",
-        "updated_at": "2027-01-01T05:02:36Z",
+        "updated_at": "2027-01-02T05:03:03Z",
         "ver": 1
       },
       "graph": {
@@ -140,7 +140,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.graph",
-        "updated_at": "2027-01-01T05:02:36Z",
+        "updated_at": "2027-01-02T05:03:03Z",
         "ver": 1
       },
       "platform": {
@@ -159,7 +159,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.platform",
-        "updated_at": "2027-01-01T05:02:35Z",
+        "updated_at": "2027-01-02T05:03:02Z",
         "ver": 1
       },
       "progress": {
@@ -175,7 +175,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.progress",
-        "updated_at": "2027-01-01T05:02:37Z",
+        "updated_at": "2027-01-02T05:03:03Z",
         "ver": 1
       },
       "secrets": {
@@ -187,7 +187,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.secrets",
-        "updated_at": "2027-01-01T05:02:37Z",
+        "updated_at": "2027-01-02T05:03:04Z",
         "ver": 1
       },
       "security": {
@@ -201,7 +201,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.security",
-        "updated_at": "2027-01-01T05:02:35Z",
+        "updated_at": "2027-01-02T05:03:02Z",
         "ver": 1
       },
       "size": {
@@ -211,7 +211,7 @@
         },
         "fmt": "estate.data",
         "kind": "estate.metrics.size",
-        "updated_at": "2027-01-01T05:02:36Z",
+        "updated_at": "2027-01-02T05:03:03Z",
         "ver": 1
       }
     },
@@ -232,6 +232,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 0.483
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 0.483
         }
       ],
       "ci.runs_completed.30d": [
@@ -249,6 +253,10 @@
         },
         {
           "ts": "2026-12-31T05:03:23Z",
+          "value": 60.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
           "value": 60.0
         }
       ],
@@ -268,6 +276,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 43.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 44.0
         }
       ],
       "code.lines": [
@@ -286,6 +298,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 7472.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 7552.0
         }
       ],
       "code.unsafe_blocks": [
@@ -303,6 +319,10 @@
         },
         {
           "ts": "2026-12-31T05:03:23Z",
+          "value": 227.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
           "value": 227.0
         }
       ],
@@ -322,6 +342,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 173.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 173.0
         }
       ],
       "graph.deps_direct": [
@@ -339,6 +363,10 @@
         },
         {
           "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
           "value": 0.0
         }
       ],
@@ -358,6 +386,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 3.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 3.0
         }
       ],
       "graph.lock_packages": [
@@ -375,6 +407,10 @@
         },
         {
           "ts": "2026-12-31T05:03:23Z",
+          "value": 110.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
           "value": 110.0
         }
       ],
@@ -394,6 +430,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 0.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 0.0
         }
       ],
       "progress.open_issues": [
@@ -411,6 +451,10 @@
         },
         {
           "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
           "value": 0.0
         }
       ],
@@ -430,6 +474,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 2.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 2.0
         }
       ],
       "security.advisories.open": [
@@ -447,6 +495,10 @@
         },
         {
           "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
           "value": 0.0
         }
       ],
@@ -466,6 +518,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 0.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 0.0
         }
       ],
       "security.vulns": [
@@ -475,6 +531,10 @@
         },
         {
           "ts": "2026-12-31T05:03:23Z",
+          "value": 0.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
           "value": 0.0
         }
       ],
@@ -486,6 +546,10 @@
         {
           "ts": "2026-12-31T05:03:23Z",
           "value": 2.0
+        },
+        {
+          "ts": "2027-01-01T05:02:38Z",
+          "value": 2.0
         }
       ]
     },
@@ -495,7 +559,7 @@
         "name": "ci.pass_rate.30d",
         "source": "https://github.com/WyattAu/alloc-suite/actions",
         "unit": "ratio",
-        "value": 0.483
+        "value": 0.467
       },
       {
         "label": "measured",
@@ -615,6 +679,6 @@
   },
   "fmt": "estate.data",
   "kind": "estate.metrics.snapshot",
-  "updated_at": "2027-01-01T05:02:38Z",
+  "updated_at": "2027-01-02T05:03:05Z",
   "ver": 1
 }
