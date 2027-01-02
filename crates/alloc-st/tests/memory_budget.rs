@@ -15,7 +15,7 @@
 //! [dev-dependencies]
 //! dhat = "0.3"
 //! ```
-//! ```rust
+//! ```text
 //! // tests/memory_budget.rs (dhat layer, run with `cargo test --test memory_budget`)
 //! #[test]
 //! fn heap_stays_under_budget() {
@@ -44,20 +44,24 @@
 /// exercised without a dependency.
 #[test]
 fn budget_accounting_discipline() {
-    /// Simple high-water ledger standing in for dhat::HeapStats.
+    /// Simple high-water ledger standing in for `dhat::HeapStats`.
     struct Budget {
         live: usize,
         peak: usize,
-        budget: usize,
+        limit: usize,
     }
     impl Budget {
-        fn new(budget: usize) -> Self {
-            Self { live: 0, peak: 0, budget }
+        fn new(limit: usize) -> Self {
+            Self {
+                live: 0,
+                peak: 0,
+                limit,
+            }
         }
         fn alloc(&mut self, n: usize) {
             self.live += n;
             self.peak = self.peak.max(self.live);
-            assert!(self.live <= self.budget, "budget exceeded at alloc({n})");
+            assert!(self.live <= self.limit, "budget exceeded at alloc({n})");
         }
         fn free(&mut self, n: usize) {
             assert!(self.live >= n, "double free / accounting underflow");

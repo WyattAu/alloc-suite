@@ -11,11 +11,12 @@ export CARGO_TARGET_DIR="$HOME/.cache/cargo-target"
 # The suite's bench harness measures ns/op; iai measures instructions.
 # Approach: dedicated iai bench fns calling the engine's hot paths directly.
 # See benches/iai.rs (iai-callgrind library bench).
-if [ ! -f benches/iai.rs ]; then
-  echo "benches/iai.rs missing — create the iai bench first (iai-callgrind)"
+if [ ! -f crates/alloc-st/benches/iai.rs ]; then
+  echo "crates/alloc-st/benches/iai.rs missing — create the iai bench first (iai-callgrind)"
   exit 2
 fi
+mkdir -p results
 IAI_CALLGRIND_RUNNER="$HOME/.cargo/bin/iai-callgrind-runner" \
-  cargo bench --bench iai -- --save-baseline iai-budget 2>&1 | \
-  tee /tmp/opencode/iai-out.txt
-grep -E "instructions" /tmp/opencode/iai-out.txt | head -20
+  cargo bench -p alloc-st --bench iai -- --save-baseline iai-budget 2>&1 | \
+  tee results/iai-out.txt
+grep -E "Instructions:" results/iai-out.txt | head -20

@@ -6,14 +6,14 @@
 //! Budgets live in docs/IAI-BUDGETS.md; iai-callgrind fails >5% vs the
 //! parent baseline by default.
 //!
-//! STATUS (2026-12-28): compiles; the runner discovery is a scoped
-//! follow-up — libtest reports "running 0 tests" under the callgrind
-//! runner, so the #[library_benchmark] expansion isn't producing test
-//! fns (likely an iai-callgrind 0.14 API detail; check the docs vs our
-//! `#[bench::warm(engine())]` setup form). The ns/op suite continues to
-//! gate until this lands.
+//! STATUS (2027-01-02): active. Runner discovery required
+//! `[[bench]] name = "iai" harness = false` (libtest otherwise reports
+//! "running 0 tests") and pinning iai-callgrind to the CI runner's
+//! 0.16.1. Baseline counts are recorded in docs/IAI-BUDGETS.md.
 
-use iai_callgrind::{client_requests, library_benchmark, library_benchmark_group, main};
+#![allow(missing_docs, clippy::expect_used)] // macro-generated bench items; fixed layouts
+
+use iai_callgrind::{library_benchmark, library_benchmark_group, main};
 
 use alloc_core::base::StaticBase;
 use alloc_st::StAlloc;
